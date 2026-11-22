@@ -565,22 +565,11 @@ declared in `.tripwire-divergences`).
 `pre-push` runs the full check and blocks the push if red. WIP:
 `git push --no-verify`.
 
-**Claude Code hooks** (`.claude/settings.json`, automatic). Severity
-scale: **during → informs, at wrap-up → blocks, on push → blocks.**
-- `PostToolUse` on editing `.c/.h` in `main/`, `boards/`, `test/` →
-  `check.sh --fast`, as a **non-blocking notice**. It flags red without
-  interrupting: the TDD standard requires writing the red assertion
-  BEFORE the implementation, and blocking there would sound the alarm on
-  every correct step. A notice is still not to be ignored.
-- `Stop` → `check.sh --fast` and it **blocks**: a turn is not concluded on
-  red. The 7-board build is NOT rerun at the end of every turn, it stays
-  guaranteed at pre-push.
-- `pre-push` → full check, **blocking**.
-
-A red from Stop or pre-push is never ignored and never bypassed with
-`--no-verify` without a written reason.
-
-Current board (read by `cc_session_start.sh`): `echo kase_v1 > .kase-board`.
+**Claude Code hooks**: the tripwire agent hooks (`Stop`, `SessionStart`,
+per-edit) were removed on 2026-11-22 — run `./scripts/check.sh --fast`
+yourself. `pre-push` still runs the full check and blocks; a red there is
+never bypassed with `--no-verify` without a written reason. The house hooks
+`cc_pre_bash.sh` and `cc_static_edit.sh` stay.
 
 **Declared divergences**: `.tripwire-divergences` (committed) lists the
 deviations accepted from the standard scaffold. One line
@@ -597,8 +586,8 @@ firmware must do, each behaviour tagged by what guards it — `[test:X]`,
 before every release), or `[NON GARDÉ]` (counted in
 `.tripwire-nongardes`, a strict ratchet at push time). **Read it before
 touching a source file.** A source modified with neither a test nor the
-contract touched is an unanswered question: the per-edit hook raises it,
-Stop blocks it. Answering it means a test, or a line in the contract. A
+contract touched is an unanswered question. Answering it means a test, or a
+line in the contract. A
 `[NON GARDÉ]` is an honest answer, not a free pass.
 
 **Never** build two boards in the same `build/` with the root `sdkconfig`
