@@ -444,6 +444,15 @@ means a test, or a line.
 
 ## Input — matrix and HID report
 
+- [test:test_kp_lm_relache_le_mod_dans_le_meme_rapport] LM(layer, mods) drops
+  its modifier in the report built on its release: that is the last transition,
+  no cycle follows until the next key, and the host kept Super stuck. The same
+  LM/MO on its target layer is not read again while held
+  ([test:test_kp_lm_present_sur_sa_couche_se_relache]), which stuck the layer.
+  Two MO/LM landing in the same cycle come back to the base layer once
+  released ([test:test_kp_deux_mo_meme_cycle_reviennent_a_la_base]): only the
+  first records the layer to return to, the second used to record the first
+  one's target and the Niphargus stayed stuck on NAV.
 - [test:test_kp_slot_recycle_ne_gele_pas_le_keycode] A recycled key slot
   does not keep the keycode from the previous cycle. Otherwise a released
   key kept emitting the old code.

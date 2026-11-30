@@ -1317,6 +1317,87 @@ static void test_kp_slot_recycle_ne_gele_pas_le_keycode(void)
                 "cycle 2: A must NO LONGER be in the report (slot recycle)");
 }
 
+/* LM(layer, mods) is an MO that also holds a modifier. Its release is the last
+ * transition: no other cycle follows until the next key, so the report built
+ * on that release must already be free of the modifier, or the host keeps it
+ * stuck after every key is up. */
+static void test_kp_lm_relache_le_mod_dans_le_meme_rapport(void)
+{
+    reset_kp_state();
+    keymaps[0][0][0] = K_LM(1, T_MOD_LSFT);
+
+    press_key(0, 0, 0);
+    build_keycode_report();
+    TEST_ASSERT(key_processor_report_mods() & T_MOD_LSFT, "LM held -> its mod in the report");
+    TEST_ASSERT_EQ(current_layout, 1, "LM held -> layer 1");
+
+    release_all_keys();
+    build_keycode_report();
+    TEST_ASSERT_EQ(key_processor_report_mods(), 0, "LM released -> mod gone from THIS report");
+    TEST_ASSERT_EQ(current_layout, 0, "LM released -> back to layer 0");
+}
+
+/* The same LM on the target layer: the first pass reads it again while held. */
+static void test_kp_lm_present_sur_sa_couche_se_relache(void)
+{
+    reset_kp_state();
+    keymaps[0][0][0] = K_LM(1, T_MOD_LSFT);
+    keymaps[1][0][0] = K_LM(1, T_MOD_LSFT);
+
+    press_key(0, 0, 0);
+    build_keycode_report();
+    build_keycode_report();   /* still held, read again from layer 1 */
+
+    release_all_keys();
+    build_keycode_report();
+    TEST_ASSERT_EQ(key_processor_report_mods(), 0, "mod released");
+    TEST_ASSERT_EQ(current_layout, 0, "layer released");
+}
+
+/* MO + a modifier key typed on the layer, MO released first, then the mod. */
+static void test_kp_mo_puis_mod_sur_la_couche_se_relache(void)
+{
+    reset_kp_state();
+    keymaps[0][0][0] = T_MO_L1;
+    keymaps[1][0][1] = T_KC_LSHIFT;
+
+    press_key(0, 0, 0);
+    build_keycode_report();
+    press_key(1, 0, 1);
+    build_keycode_report();
+    TEST_ASSERT(keycode_in_report(T_KC_LSHIFT), "Shift of layer 1 pressed");
+
+    release_all_keys();
+    press_key(0, 0, 1);       /* MO up first, Shift alone, repacked to slot 0 */
+    build_keycode_report();
+    TEST_ASSERT(keycode_in_report(T_KC_LSHIFT), "Shift stays latched on its layer");
+    TEST_ASSERT_EQ(current_layout, 0, "MO up -> layer 0");
+
+    release_all_keys();
+    build_keycode_report();
+    TEST_ASSERT(!keycode_in_report(T_KC_LSHIFT), "Shift up -> nothing left");
+    TEST_ASSERT_EQ(key_processor_report_mods(), 0, "no carried mod");
+}
+
+/* Two MO keys landing in the same cycle (Niphargus: MO(1) at [3][0], MO(2) at
+ * [3][8], one fused state from the dongle). The second MO used to record the
+ * first one's target as the layer to come back to: released, the keyboard
+ * stayed stuck on layer 1 (2026-11-30). */
+static void test_kp_deux_mo_meme_cycle_reviennent_a_la_base(void)
+{
+    reset_kp_state();
+    keymaps[0][0][0] = T_MO_L1;
+    keymaps[0][0][1] = T_MO_L2;
+
+    press_key(0, 0, 0);
+    press_key(1, 0, 1);
+    build_keycode_report();
+
+    release_all_keys();
+    build_keycode_report();
+    TEST_ASSERT_EQ(current_layout, 0, "both MO released in turn -> back to layer 0");
+}
+
 /* Task 6 (2026-09-29): a chest key wakes the link task at once instead of
  * waiting up to its 250 ms poll. The gate stays FreeRTOS-free: chest_link.c
  * registers a function pointer at init; NULL (host, boards without the
@@ -1361,6 +1442,10 @@ static void test_chest_gate_notify_wakes_the_link_task(void)
 void test_keycode_report(void)
 {
     test_kp_slot_recycle_ne_gele_pas_le_keycode();
+    test_kp_lm_relache_le_mod_dans_le_meme_rapport();
+    test_kp_lm_present_sur_sa_couche_se_relache();
+    test_kp_mo_puis_mod_sur_la_couche_se_relache();
+    test_kp_deux_mo_meme_cycle_reviennent_a_la_base();
     TEST_SUITE("Keycode Report Pipeline (build_keycode_report)");
     TEST_RUN(test_kp_simple_press);
     TEST_RUN(test_kp_simple_release);

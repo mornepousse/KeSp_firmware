@@ -82,13 +82,27 @@ static void apply_momentary_layer(uint16_t keycode, uint8_t key_idx)
     /* Bound expressed via LAYERS, not a literal: `layer <= 9` was
      * correct only as long as LAYERS is 10, and became silently wrong otherwise. */
     if (layer < LAYERS) {
-        last_layer = current_layout;
+        /* Only the first MO records where to come back to: a second MO in the
+         * same cycle would record the first one's target (stuck on NAV). */
+        if (current_col_layer_changer == INVALID_KEY_POS)
+            last_layer = current_layout;
         current_layout = layer;
         lm_active_mods = mods;
         layer_changed();
         current_row_layer_changer = current_press_row[key_idx];
         current_col_layer_changer = current_press_col[key_idx];
     }
+}
+
+/* Is the key that switched the momentary layer still down? */
+static bool layer_changer_held(void)
+{
+    for (uint8_t i = 0; i < 6; i++) {
+        if (current_press_col[i] == current_col_layer_changer &&
+            current_press_row[i] == current_row_layer_changer)
+            return true;
+    }
+    return false;
 }
 
 static void apply_toggle_layer(uint16_t keycode)
@@ -362,6 +376,11 @@ void build_keycode_report(void)
     uint8_t base_layer = current_layout;
     for (uint8_t i = 0; i < 6; i++) {
         if (current_press_col[i] == INVALID_KEY_POS) continue;
+        /* The held changer already did its job. Read again from its own layer,
+         * the same MO/LM there would overwrite last_layer with the target
+         * layer, and the release at step 10 would never fire. */
+        if (current_press_row[i] == current_row_layer_changer &&
+            current_press_col[i] == current_col_layer_changer) continue;
         uint16_t kc = keymaps[base_layer][current_press_row[i]][current_press_col[i]];
         apply_momentary_layer(kc, i);
     }
@@ -537,6 +556,10 @@ void build_keycode_report(void)
      * OSM (QMK logic, M5): consumed only on a real keystroke; a cycle
      * with no keystroke (release/idle) leaves the OSM armed for the next
      * keystroke — same guard as the OSL (has_normal_press). */
+    /* An LM's release is the last transition: no cycle follows until the next
+     * key, so its mod must leave THIS report or it stays stuck on the host.
+     * The layer itself is restored at step 10. */
+    if (!layer_changer_held()) lm_active_mods = 0;
     uint8_t osm_mods = has_normal_press ? osm_consume() : 0;
     uint8_t extra_mods = th_mods | osm_mods | lm_active_mods | macro_hold_mods | mk_mods;
     extra_mods = (uint8_t)((extra_mods & ~override_suppress_mods) | override_add_mods);
@@ -607,15 +630,7 @@ void build_keycode_report(void)
 
     /* Step 10: check if momentary layer key was released */
     if (current_layout != last_layer) {
-        bool changer_held = false;
-        for (uint8_t i = 0; i < 6; i++) {
-            if (current_press_col[i] == current_col_layer_changer &&
-                current_press_row[i] == current_row_layer_changer) {
-                changer_held = true;
-                break;
-            }
-        }
-        if (!changer_held) {
+        if (!layer_changer_held()) {
             current_layout = last_layer;
             lm_active_mods = 0;
             layer_changed();
