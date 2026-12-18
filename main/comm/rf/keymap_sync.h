@@ -43,3 +43,15 @@ static inline uint8_t keymap_rx_next(const keymap_rx_t *s) { return s->next; }
 
 /* All chunks are here: buf is a complete keymap ready to save. */
 static inline bool keymap_rx_complete(const keymap_rx_t *s) { return s->next >= SYNC_N_CHUNKS; }
+
+/* A pull that receives no new chunk for this long is abandoned, and its sleep
+ * veto lifted. A real pull gets one every ~100 ms. Without it, one forged
+ * BEACON in an ACK (or a forged STATUS that stops the dongle serving) kept
+ * the left awake until reboot (security scan 2026-12-18, F27, F29). */
+#define KEYMAP_PULL_STALL_MS  5000u
+
+/* `since_ms`: start of the pull or last accepted chunk. Wrap-safe. */
+static inline bool keymap_pull_stalled(uint32_t since_ms, uint32_t now_ms)
+{
+    return (uint32_t)(now_ms - since_ms) >= KEYMAP_PULL_STALL_MS;
+}

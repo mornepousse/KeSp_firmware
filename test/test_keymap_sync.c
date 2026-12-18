@@ -74,10 +74,25 @@ static void test_reset_repart_de_zero(void)
     TEST_ASSERT(!keymap_rx_complete(&s), "reset: no longer complete");
 }
 
+/* Security scan 2026-12-18 (F27, F29): a forged BEACON in an ACK started a
+ * pull the real dongle never serves, and nothing ended it: no sleep until
+ * reboot. A pull without a new chunk for KEYMAP_PULL_STALL_MS is abandoned. */
+static void test_pull_sans_progres_abandonne(void)
+{
+    const uint32_t t0 = 1000;
+    TEST_ASSERT(!keymap_pull_stalled(t0, t0), "just started: not stalled");
+    TEST_ASSERT(!keymap_pull_stalled(t0, t0 + KEYMAP_PULL_STALL_MS - 1), "one ms before: not stalled");
+    TEST_ASSERT(keymap_pull_stalled(t0, t0 + KEYMAP_PULL_STALL_MS), "no chunk for the whole delay: stalled");
+    TEST_ASSERT(!keymap_pull_stalled(0xFFFFFF00u, 0x00000010u), "millisecond counter wrap: not stalled");
+    /* a real pull: 10 chunks/s, the gap between two is ~100 ms */
+    TEST_ASSERT(KEYMAP_PULL_STALL_MS >= 1000u, "the delay leaves room for a real pull's radio hiccups");
+}
+
 void test_keymap_sync(void)
 {
     TEST_SUITE("Keymap reassembler (sequential pull)");
     test_sequence_complete();
     test_doublon_et_hors_sequence_ignores();
     test_reset_repart_de_zero();
+    test_pull_sans_progres_abandonne();
 }

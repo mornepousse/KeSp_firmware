@@ -1011,6 +1011,10 @@ means a test, or a line.
   chunk; duplicates and out-of-sequence chunks are ignored without writing
   anything — a replayed ACK payload never corrupts the keymap being
   received.
+- [test:test_keymap_sync] A pull that receives no new chunk for
+  `KEYMAP_PULL_STALL_MS` (5 s; a real pull gets one every ~100 ms) is
+  abandoned and lifts its `sync` sleep veto: one forged BEACON no longer
+  keeps the left awake until reboot.
 - [smoke:ACK payload return channel] The PTX (left) reads the payload
   carried by the ACK after TX_DS, and its RX FIFO never clogs (drained if
   unread or corrupted). Without this, three loaded ACKs are enough to
