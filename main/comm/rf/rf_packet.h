@@ -92,7 +92,7 @@ typedef struct {
  * reconcile. */
 typedef struct {
     uint8_t batt_dV;   /* 0..83 = 0..8.3 V; 0 = unknown */
-    uint8_t link_q;    /* cumulative retransmissions since the last frame */
+    uint8_t link_q;    /* retransmission percentage since the last STATUS (rf_link_q.h) */
     uint8_t seq;
     bool    mode_usb;  /* fusion: left announces a USB host is driving it →
                         * the dongle goes quiet and re-sends right instead.

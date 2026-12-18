@@ -16,9 +16,6 @@ static const char *TAG = "KEY_STATS";
 #ifndef KEY_STATS_SAVE_THRESHOLD
 #define KEY_STATS_SAVE_THRESHOLD      100
 #endif
-#ifndef KEY_STATS_SAVE_INTERVAL_MS
-#define KEY_STATS_SAVE_INTERVAL_MS    60000
-#endif
 #ifndef BIGRAM_SAVE_THRESHOLD
 #define BIGRAM_SAVE_THRESHOLD         100
 #endif
@@ -29,7 +26,7 @@ static const char *TAG = "KEY_STATS";
 
 /* ── Key stats data ──────────────────────────────────────────────── */
 
-uint32_t key_stats[MATRIX_ROWS][MATRIX_COLS] = {0};
+uint32_t key_stats[MATRIX_ROWS][KEY_STATS_COLS] = {0};
 uint32_t key_stats_total = 0;
 #ifndef TEST_HOST
 static uint32_t key_stats_last_saved_total = 0;
@@ -51,12 +48,12 @@ void key_stats_record_press(uint8_t row, uint8_t col)
 #if defined(CONFIG_KASE_KEY_STATS) && !CONFIG_KASE_KEY_STATS
     (void)row; (void)col; return;   /* no stats on the halves (Kconfig) */
 #endif
-    if (row >= MATRIX_ROWS || col >= MATRIX_COLS) return;
+    if (row >= MATRIX_ROWS || col >= KEY_STATS_COLS) return;
 
     key_stats[row][col]++;
     key_stats_total++;
 
-    int16_t curr_idx = row * MATRIX_COLS + col;
+    int16_t curr_idx = row * KEY_STATS_COLS + col;
     if (last_key_idx >= 0 && last_key_idx < NUM_KEYS) {
         if (bigram_stats[last_key_idx][curr_idx] < UINT16_MAX) {
             bigram_stats[last_key_idx][curr_idx]++;
@@ -70,7 +67,7 @@ void key_stats_record_press(uint8_t row, uint8_t col)
 
 uint32_t get_key_stats_val(uint8_t row, uint8_t col)
 {
-    if (row < MATRIX_ROWS && col < MATRIX_COLS)
+    if (row < MATRIX_ROWS && col < KEY_STATS_COLS)
         return key_stats[row][col];
     return 0;
 }
@@ -79,7 +76,7 @@ uint32_t get_key_stats_max(void)
 {
     uint32_t max = 0;
     for (int r = 0; r < MATRIX_ROWS; r++)
-        for (int c = 0; c < MATRIX_COLS; c++)
+        for (int c = 0; c < KEY_STATS_COLS; c++)
             if (key_stats[r][c] > max)
                 max = key_stats[r][c];
     return max;
@@ -114,6 +111,12 @@ void reset_bigram_stats(void)
     ESP_LOGI(TAG, "Bigram statistics reset and saved");
 }
 
+bool key_stats_idle_save_due(uint32_t unsaved, uint32_t idle_ms, uint32_t since_save_ms)
+{
+    return unsaved > 0 && idle_ms >= KEY_STATS_IDLE_SAVE_MS
+        && since_save_ms >= KEY_STATS_SAVE_INTERVAL_MS;
+}
+
 /* ── NVS persistence ─────────────────────────────────────────────── */
 
 #ifndef TEST_HOST
@@ -142,7 +145,7 @@ void load_key_stats(void)
                               sizeof(key_stats), "key_stats_tot", &key_stats_total);
     if (key_stats_total == 0) {
         for (int r = 0; r < MATRIX_ROWS; r++)
-            for (int c = 0; c < MATRIX_COLS; c++)
+            for (int c = 0; c < KEY_STATS_COLS; c++)
                 key_stats_total += key_stats[r][c];
     }
     key_stats_last_saved_total = key_stats_total;
@@ -186,10 +189,21 @@ void key_stats_check_save(void)
      * blob is still written here: it has NUM_KEYS entries, not NUM_KEYS², so
      * a much shorter write. */
 }
+
+void key_stats_save_when_idle(uint32_t idle_ms)
+{
+#if defined(CONFIG_KASE_KEY_STATS) && !CONFIG_KASE_KEY_STATS
+    (void)idle_ms; return;
+#endif
+    uint32_t since_save_ms = pdTICKS_TO_MS(xTaskGetTickCount() - key_stats_last_save_tick);
+    if (key_stats_idle_save_due(key_stats_total - key_stats_last_saved_total, idle_ms, since_save_ms))
+        save_key_stats();
+}
 #else
 void save_key_stats(void)    {}
 void load_key_stats(void)    {}
 void save_bigram_stats(void) {}
 void load_bigram_stats(void) {}
 void key_stats_check_save(void) {}
+void key_stats_save_when_idle(uint32_t idle_ms) { (void)idle_ms; }
 #endif

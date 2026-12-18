@@ -43,6 +43,9 @@
 #define MATRIX_ROWS  4
 #define MATRIX_COLS  7
 #define KEYMAP_COLS  14
+/* Both halves are counted here, at the keymap's position: the halves count
+ * nothing (CONFIG_KASE_KEY_STATS=n). */
+#define KEY_STATS_COLS  KEYMAP_COLS
 /* Both halves are the same PCB flipped over: the right half's columns run
  * high, reversed. The conversion belongs to the engine (half_col_to_keymap). */
 #define BOARD_REMOTE_COLS_MIRRORED  1

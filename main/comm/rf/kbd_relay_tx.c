@@ -317,7 +317,7 @@ static void kbd_relay_refresh_body(void)
             /* config_fp stays 0 here: over USB the dongle is silent, engine
              * consistency is moot. Buffer at RF_STATUS_LEN regardless —
              * rf_encode_status writes 8 bytes in every case. */
-            rf_status_t st = { .batt_dV = KBD_BATT_DV(), .half = RF_HALF_LEFT, .charging = KBD_BATT_CHG(), .link_q = 0, .seq = __atomic_fetch_add(&s_status_seq, 1, __ATOMIC_RELAXED),
+            rf_status_t st = { .batt_dV = KBD_BATT_DV(), .half = RF_HALF_LEFT, .charging = KBD_BATT_CHG(), .link_q = radio_link_q_take(), .seq = __atomic_fetch_add(&s_status_seq, 1, __ATOMIC_RELAXED),
                                .mode_usb = true };
             uint8_t sb[RF_STATUS_LEN];
             uint16_t sn = rf_encode_status(sb, &st);
@@ -412,7 +412,7 @@ static void kbd_relay_refresh_body(void)
      * dongle, which types wirelessly with ITS OWN, compares and flags a
      * divergence — otherwise two engines would type differently in
      * silence. Computed on the fly (1/s here): no cache, so never stale. */
-    rf_status_t st = { .batt_dV = KBD_BATT_DV(), .half = RF_HALF_LEFT, .charging = KBD_BATT_CHG(), .link_q = 0, .seq = __atomic_fetch_add(&s_status_seq, 1, __ATOMIC_RELAXED),
+    rf_status_t st = { .batt_dV = KBD_BATT_DV(), .half = RF_HALF_LEFT, .charging = KBD_BATT_CHG(), .link_q = radio_link_q_take(), .seq = __atomic_fetch_add(&s_status_seq, 1, __ATOMIC_RELAXED),
                        .config_fp = config_fp_crc32((const uint8_t *)keymaps,
                                                     KEYMAP_BLOB_BYTES) };
     uint8_t buf[RF_STATUS_LEN];

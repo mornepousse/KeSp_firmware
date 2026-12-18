@@ -25,6 +25,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "rf_driver.h"
+#include "rf_link_q.h"
 
 typedef enum { RADIO_ETEINTE = 0, RADIO_PTX, RADIO_PRX } radio_mode_t;
 
@@ -47,6 +48,9 @@ typedef struct {
 } radio_hw_t;
 
 typedef void (*radio_rx_cb_t)(const uint8_t *trame, uint16_t n, void *ctx);
+
+/* Retransmission percentage since the last call, for STATUS.link_q (rf_link_q.h). */
+uint8_t radio_link_q_take(void);
 
 /* Init: the chip in PTX toward `cible`. Registers the "radio" sleep hook
  * (sleep: power-down, lock kept; wake: power-up + re-arm).

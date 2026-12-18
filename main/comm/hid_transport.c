@@ -6,6 +6,7 @@
 #include "keyboard_task.h"
 #include "tinyusb.h"
 #include "class/hid/hid_device.h"
+#include "hid_boot.h"      /* boot protocol: bare 8-byte report, no mouse */
 #include "hid_bluetooth_manager.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -30,6 +31,9 @@ static const char *TAG_HTX = "HID_TX";
 
 #define REPORT_ID_KEYBOARD 1
 #define REPORT_ID_MOUSE    2
+
+_Static_assert(HID_BOOT_PROTOCOL == HID_PROTOCOL_BOOT && HID_REPORT_PROTOCOL == HID_PROTOCOL_REPORT,
+               "hid_boot.h mirrors TinyUSB's protocol values");
 
 /* ── USB endpoint arbitration (audit F1) ─────────────────────────────────────
  * The HID IN endpoint is an interrupt EP polled every 1 ms (see usb_hid.c), and
@@ -99,8 +103,9 @@ static bool send_usb_kb_mouse(uint8_t modifier, const uint8_t kb[6],
     if (!usb_tx_lock()) return false;
     bool ok = usb_hid_wait_ready();
     if (ok) {
-        ok = tud_hid_keyboard_report(REPORT_ID_KEYBOARD, modifier, kb);
-        if ((buttons || x || y || wheel) && usb_hid_wait_ready())
+        uint8_t proto = tud_hid_get_protocol();
+        ok = tud_hid_keyboard_report(hid_kb_report_id(proto, REPORT_ID_KEYBOARD), modifier, kb);
+        if ((buttons || x || y || wheel) && hid_mouse_report_allowed(proto) && usb_hid_wait_ready())
             tud_hid_mouse_report(REPORT_ID_MOUSE, buttons, x, y, wheel, 0);
     }
     usb_tx_unlock();
@@ -152,7 +157,8 @@ static bool send_usb_keyboard(uint8_t modifier, const uint8_t kb[6])
     usb_resume_if_suspended();
     if (!usb_tx_lock()) return false;
     bool ok = usb_hid_wait_ready() &&
-              tud_hid_keyboard_report(REPORT_ID_KEYBOARD, modifier, kb);
+              tud_hid_keyboard_report(hid_kb_report_id(tud_hid_get_protocol(), REPORT_ID_KEYBOARD),
+                                      modifier, kb);
     usb_tx_unlock();
     if (ok) s_kb_ok++; else s_kb_refuses++;
     if (!ok) ESP_LOGW(TAG_HTX, "kb report not sent (EP busy %d us)", USB_HID_TX_WAIT_US);
@@ -161,6 +167,7 @@ static bool send_usb_keyboard(uint8_t modifier, const uint8_t kb[6])
 
 static bool send_usb_mouse(uint8_t buttons, int8_t x, int8_t y, int8_t wheel)
 {
+    if (!hid_mouse_report_allowed(tud_hid_get_protocol())) return true;   /* boot menu: no mouse */
     usb_resume_if_suspended();
     if (!usb_tx_lock()) return false;
     bool ok = usb_hid_wait_ready() &&

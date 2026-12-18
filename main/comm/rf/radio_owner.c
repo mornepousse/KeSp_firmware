@@ -86,6 +86,13 @@ static const radio_hw_t radio_hw_defaut = {
 };
 #endif
 
+/* Retries per frame sent, for STATUS. Written under the lock, taken without it by
+ * the policies' status path: a note lost to the race only moves one frame of a
+ * diagnostic. Excursions are not measured: the driver reads OBSERVE_TX there only
+ * while tracing. */
+static rf_link_q_t s_link_q;
+uint8_t radio_link_q_take(void) { return rf_link_q_take(&s_link_q); }
+
 bool radio_owner_init(const rf_radio_cfg_t *cible, const radio_hw_t *hw)
 {
 #ifndef TEST_HOST
@@ -95,6 +102,7 @@ bool radio_owner_init(const rf_radio_cfg_t *cible, const radio_hw_t *hw)
 #endif
     memset(&s_radio, 0, sizeof s_radio);
     s_mode = RADIO_ETEINTE; s_ok = s_refus = s_indispo = s_perimes = 0;
+    memset(&s_link_q, 0, sizeof s_link_q);
     s_endormie = s_verrou_sommeil = false;
 #if RADIO_TRACE
     memset(&s_plos, 0, sizeof s_plos);
@@ -167,6 +175,7 @@ radio_tx_t radio_emettre(const uint8_t *buf, uint8_t len, uint8_t *ack, uint8_t 
     bool ok = (ack && ack_len) ? s_hw.send_ap(&s_radio, buf, len, ack, ack_len)
                                : s_hw.send(&s_radio, buf, len);
     if (ok) s_ok++; else s_refus++;
+    rf_link_q_note(&s_link_q, s_radio.tx_observe);
 #if RADIO_TRACE
     uint32_t session = g_rf_trace_session;
     if (session) tracer_tx(session, buf, len, ok, s_cible.channel, false);

@@ -31,7 +31,8 @@
 #include "tap_dance.h"
 #include "combo.h"
 #include "leader.h"
-#include "key_features.h"       /* key_override_init */
+#include "key_features.h"       /* key_override_init, wpm_tick */
+#include "key_stats.h"          /* the dongle counts: the halves don't */
 #include "keymap.h"             /* macros_list, MACRO_*, keymaps[], KEYMAP_BLOB_BYTES */
 #include "config_sync.h"        /* sync guard rail: fingerprint + coherence */
 #include "matrix_scan.h"        /* extern of the globals defined here */
@@ -48,6 +49,9 @@
 #endif
 
 static const char *TAG = "dongle_eng";
+
+_Static_assert(KEY_STATS_COLS == KEYMAP_COLS,
+               "the dongle counts both halves, at the keymap's columns");
 
 /* ── Engine state globals (provided by matrix_scan.c on a keyboard) ────────── */
 uint8_t MATRIX_STATE[MATRIX_ROWS][MATRIX_COLS];
@@ -188,6 +192,20 @@ static void fill_current_press(const fusion_state_t *fs)
     }
 }
 
+/* Typing statistics: one count per 0 -> 1 edge between two REPLAYED states, so a
+ * fast tap counts and a held key's reaffirmations don't. Only the engine task
+ * touches s_stats_avant. A dongle gone silent (left on USB) plays nothing and
+ * counts nothing: that typing belongs to the left's engine. */
+static void count_new_presses(const fusion_state_t *fs)
+{
+    static fusion_state_t s_stats_avant;
+    uint8_t rows[RF_HALF_ROWS * RF_HALF_COLS * 2], cols[RF_HALF_ROWS * RF_HALF_COLS * 2];
+    uint8_t n = fusion_new_presses(&s_stats_avant, fs, MATRIX_COLS, BOARD_REMOTE_COLS_MIRRORED,
+                                   rows, cols, (uint8_t)sizeof(rows));
+    for (uint8_t i = 0; i < n; i++) key_stats_record_press(rows[i], cols[i]);
+    s_stats_avant = *fs;
+}
+
 /* OVERWRITTEN transitions (CDC RF_STATUS[27..30]): since the transition queue
  * (fusion_file.h, 2026-09-19), this is no longer "a frame arrived before the
  * engine could read" (536 in one evening) but only a queue OVERFLOW (8 states,
@@ -304,6 +322,12 @@ static void dongle_engine_task(void *arg)
                 __atomic_store_n(&s_gap_max_tr_ms, gap, __ATOMIC_RELAXED);
             s_gap_dernier_ms = t ? t : 1;
             timer_ms = t;
+
+            /* The dongle has no display task, which ticks these on a keyboard.
+             * The save stops the cache: only once typing has paused. */
+            static uint32_t s_wpm_tick_ms;
+            if ((uint32_t)(t - s_wpm_tick_ms) >= 1000u) { wpm_tick(); s_wpm_tick_ms = t; }
+            if (last_activity_time_ms) key_stats_save_when_idle((uint32_t)(t - last_activity_time_ms));
         }
         tap_hold_tick();
         tap_dance_tick();
@@ -352,7 +376,7 @@ static void dongle_engine_task(void *arg)
                 fusion_file_push(&s_file, &s_fusion);   /* release on silence */
             if (fusion_file_pop(&s_file, &etat)) do_cycle = true;
             xSemaphoreGive(s_mux);
-            if (do_cycle) { fill_current_press(&etat); run_cycle(); }
+            if (do_cycle) { count_new_presses(&etat); fill_current_press(&etat); run_cycle(); }
         } while (do_cycle && fusion_file_en_attente(&s_file));
 
         /* A hold that just switched to "hold" → re-send. */

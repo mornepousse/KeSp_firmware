@@ -464,7 +464,7 @@ static uint32_t s_dernier_status_ms;   /* 0 = force on next tick (boot, wake) */
 
 bool half_link_tx_status(void)
 {
-    rf_status_t st = { .batt_dV = batt_sense_dv(), .link_q = 0, .seq = s_seq,
+    rf_status_t st = { .batt_dV = batt_sense_dv(), .link_q = radio_link_q_take(), .seq = s_seq,
                        .mode_usb = false, .half = RF_HALF_RIGHT,
                        .charging = batt_sense_charging(), .config_fp = 0 };
     uint8_t buf[RF_STATUS_LEN];

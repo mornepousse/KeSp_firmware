@@ -41,4 +41,5 @@ extern int _test_fail_count;
 /* Matrix dimensions (match firmware) */
 #define MATRIX_ROWS 5
 #define MATRIX_COLS 13
-#define NUM_KEYS (MATRIX_ROWS * MATRIX_COLS)
+#define KEY_STATS_COLS MATRIX_COLS
+#define NUM_KEYS (MATRIX_ROWS * KEY_STATS_COLS)

@@ -394,27 +394,20 @@ static void bin_cmd_keystats_reset(uint8_t cmd, const uint8_t *p, uint16_t l)
 static void bin_cmd_bigrams_reset(uint8_t cmd, const uint8_t *p, uint16_t l)
 { (void)p; (void)l; reset_bigram_stats(); ks_respond_ok(cmd); }
 
-/* KEYSTATS_BIN: → raw key_stats[MATRIX_ROWS][MATRIX_COLS] as u32 LE */
+/* KEYSTATS_BIN: → raw key_stats[MATRIX_ROWS][KEY_STATS_COLS] as u32 LE.
+ * KEY_STATS_COLS, not KEYMAP_COLS: on the left half the table is the 7 scanned
+ * columns under a 14-column keymap, and looping on KEYMAP_COLS read past each
+ * row. On the dongle both are 14 (it counts both halves). */
 static void bin_cmd_keystats_bin(uint8_t cmd, const uint8_t *p, uint16_t l)
 {
     (void)p; (void)l;
-    uint16_t total = 2 + MATRIX_ROWS * MATRIX_COLS * 4; /* rows,cols + data */
+    uint16_t total = 2 + MATRIX_ROWS * KEY_STATS_COLS * 4; /* rows,cols + data */
     ks_respond_begin(cmd, KS_STATUS_OK, total);
-    uint8_t hdr[2] = { (uint8_t)MATRIX_ROWS, (uint8_t)MATRIX_COLS };
+    uint8_t hdr[2] = { (uint8_t)MATRIX_ROWS, (uint8_t)KEY_STATS_COLS };
     ks_respond_write(hdr, 2);
 
-    /* MATRIX_COLS, not KEYMAP_COLS: key_stats is sized on the SCANNED
-     * matrix ([MATRIX_ROWS][MATRIX_COLS]), not on the keymap. Looping on
-     * KEYMAP_COLS read seven words past each row and wrote
-     * double the size announced just above — the compiler flagged
-     * it ("iteration 7 invokes undefined behavior").
-     *
-     * Extending the stats to the 52 keys would mean resizing
-     * key_stats AND deciding what to count for a right half whose
-     * keystrokes arrive over radio: that's a separate decision, not a side
-     * effect of widening the keymap. */
     for (int r = 0; r < MATRIX_ROWS; r++) {
-        for (int c = 0; c < MATRIX_COLS; c++) {
+        for (int c = 0; c < KEY_STATS_COLS; c++) {
             uint8_t b[4];
             pack_u32_le(b, key_stats[r][c]);
             ks_respond_write(b, 4);
@@ -434,7 +427,7 @@ static void bin_cmd_keystats_text(uint8_t cmd, const uint8_t *p, uint16_t l)
                     (unsigned long)key_stats_total, (unsigned long)get_key_stats_max());
     for (int r = 0; r < MATRIX_ROWS && pos < (int)sizeof(text) - 128; r++) {
         pos += snprintf(text + pos, sizeof(text) - pos, "R%d:", r);
-        for (int c = 0; c < MATRIX_COLS; c++)
+        for (int c = 0; c < KEY_STATS_COLS; c++)
             pos += snprintf(text + pos, sizeof(text) - pos, " %5lu", (unsigned long)key_stats[r][c]);
         pos += snprintf(text + pos, sizeof(text) - pos, "\n");
     }
@@ -478,8 +471,8 @@ static void bin_cmd_bigrams_text(uint8_t cmd, const uint8_t *p, uint16_t l)
                     "Bigram Statistics - Total: %lu, Max: %u\n",
                     (unsigned long)bigram_total, get_bigram_stats_max());
     for (uint8_t i = 0; i < n && pos < (int)sizeof(text) - 64; i++) {
-        uint8_t pr = top[i].prev / MATRIX_COLS, pc = top[i].prev % MATRIX_COLS;
-        uint8_t cr = top[i].curr / MATRIX_COLS, cc = top[i].curr % MATRIX_COLS;
+        uint8_t pr = top[i].prev / KEY_STATS_COLS, pc = top[i].prev % KEY_STATS_COLS;
+        uint8_t cr = top[i].curr / KEY_STATS_COLS, cc = top[i].curr % KEY_STATS_COLS;
         pos += snprintf(text + pos, sizeof(text) - pos,
                         "  R%dC%d -> R%dC%d : %u\n", pr, pc, cr, cc, top[i].count);
     }

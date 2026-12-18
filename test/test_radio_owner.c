@@ -175,6 +175,21 @@ static void test_compteurs(void)
     TEST_ASSERT(ok == 1 && refus == 2 && indispo == 1, "1 ok, 2 ESB refusals, 1 unavailable");
 }
 
+/* The owner is the only module that sees every send: the retries it measures
+ * are what STATUS reports. */
+static void test_link_q_mesure_a_l_emission(void)
+{
+    reset(); rf_radio_cfg_t d = cfg(0x68); radio_owner_init(&d, &FAKE);
+    uint8_t b[4] = {0};
+    TEST_ASSERT_EQ(radio_link_q_take(), 0, "nothing sent, nothing measured");
+    s_obs = 0x03; radio_send(b, 4, 20); radio_send(b, 4, 20);
+    TEST_ASSERT_EQ(radio_link_q_take(), 100, "3 retries per frame");
+    s_obs = 0x00; radio_send(b, 4, 20);
+    TEST_ASSERT_EQ(radio_link_q_take(), 0, "a clean frame");
+    radio_owner_init(&d, &FAKE);
+    TEST_ASSERT_EQ(radio_link_q_take(), 0, "init forgets the measure");
+}
+
 static esp_err_t f_init_absent(rf_radio_t *r, const rf_radio_cfg_t *c) { (void)r; (void)c; T("init_tx;"); return ESP_OK; }
 static void test_puce_absente(void)
 {
@@ -372,6 +387,7 @@ void test_radio_owner(void)
     TEST_RUN(test_pair_round_revient_a_la_cible);
     TEST_RUN(test_emission_perimee_n_est_pas_emise);
     TEST_RUN(test_sommeil_idempotent_et_verrou_rendu);
+    TEST_RUN(test_link_q_mesure_a_l_emission);
     TEST_RUN(test_trace_off_produces_nothing_and_reads_nothing);
     TEST_RUN(test_trace_ptx_record_from_the_frame);
     TEST_RUN(test_trace_excursion_record);

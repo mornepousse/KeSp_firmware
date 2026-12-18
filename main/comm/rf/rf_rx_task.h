@@ -23,6 +23,10 @@ typedef struct {
      * (conservative = best retransmission score). */
     uint8_t link_q_kbd;
     uint8_t link_q_mouse;
+    /* Per half, the slots above cannot tell them apart (rf_half_seen.h). */
+    uint32_t age_half_ms[2];     /* [0] left, [1] right, RF_HALF_AGE_NEVER if not seen */
+    uint32_t frames_half[2];
+    uint8_t  link_q_half[2];     /* retransmission %, RF_HALF_LINK_Q_UNKNOWN before a STATUS */
     /* PHYSICAL presence of the two nRF24 modules, as established by the SPI
      * probe at startup. Distinct from link state: a present radio
      * may have no peer, but an ABSENT radio will never listen to anything.

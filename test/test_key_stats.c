@@ -66,6 +66,19 @@ static void test_key_stats_val_oob(void) {
     TEST_ASSERT_EQ(get_key_stats_val(0, MATRIX_COLS), 0, "val OOB col == 0");
 }
 
+/* The dongle saves only while typing has paused: an NVS write stops the cache,
+ * so the radio task and the engine with it. */
+static void test_key_stats_idle_save_due(void) {
+    TEST_ASSERT(!key_stats_idle_save_due(0, 3600000, 3600000), "nothing new, no write");
+    TEST_ASSERT(!key_stats_idle_save_due(50, KEY_STATS_IDLE_SAVE_MS - 1, 3600000),
+                "still typing, no write however much is pending");
+    TEST_ASSERT(!key_stats_idle_save_due(5000, 0, 3600000), "a large count does not force a write");
+    TEST_ASSERT(!key_stats_idle_save_due(50, KEY_STATS_IDLE_SAVE_MS, KEY_STATS_SAVE_INTERVAL_MS - 1),
+                "paused, but saved too recently");
+    TEST_ASSERT(key_stats_idle_save_due(1, KEY_STATS_IDLE_SAVE_MS, KEY_STATS_SAVE_INTERVAL_MS),
+                "paused, spaced out, something new: write");
+}
+
 void test_key_stats(void) {
     TEST_SUITE("Key Statistics");
     TEST_RUN(test_key_stats_record_press);
@@ -74,4 +87,5 @@ void test_key_stats(void) {
     TEST_RUN(test_key_stats_reset);
     TEST_RUN(test_key_stats_bounds_ignored);
     TEST_RUN(test_key_stats_val_oob);
+    TEST_RUN(test_key_stats_idle_save_due);
 }

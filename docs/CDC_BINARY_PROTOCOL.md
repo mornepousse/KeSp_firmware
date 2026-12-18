@@ -209,7 +209,7 @@ Deletes a macro.
 Key counters per position (structured binary format).
 - Request: empty payload
 - Response: `[rows:u8][cols:u8][counts: rows*cols * u32 LE]`
-- Note: V2 coordinates
+- Note: V2 coordinates; on the dongle 4 x 14, both halves at their keymap position. The Niphargus halves answer zeros (they do not count).
 
 #### KEYSTATS_TEXT (0x41)
 Key counters per position (human-readable text format).
@@ -518,10 +518,12 @@ To find out whether pairing succeeded, poll `RF_PAIR_LIST` after ~5-30 s: `paire
 ---
 
 #### RF_STATUS (0xB3)
-Full snapshot of the radio link state for both halves. Idempotent, no side effects — can be polled at 1-2 Hz to drive a signal-bar indicator in the software.
+Full snapshot of the radio link state: the keyboard slot, the mouse slot and each half. Idempotent, no side effects — can be polled at 1-2 Hz to drive a signal-bar indicator in the software.
+
+⚠ Bytes 0..26 predate the fusion: their `left`/`right` names are really the keyboard SLOT (both halves share it) and the mouse SLOT, whatever the old field names say. `sig_right` is 0 on a keyboard with no mouse, the right half being fine. Per-half state is at offsets 51..68.
 
 - Request: empty payload
-- Response: `51 bytes` (27 originally, then 31, 35, 43, 47; a client that only reads the first bytes stays correct)
+- Response: `69 bytes` (27 originally, then 31, 35, 43, 47, 51; a client that only reads the first bytes stays correct)
 
 | Offset | Type   | Field           | Description                                                |
 |-------:|--------|-----------------|------------------------------------------------------------|
@@ -544,6 +546,12 @@ Full snapshot of the radio link state for both halves. Idempotent, no side effec
 | 47 | u8 | `reappui_half` | last re-press: half (1 left, 2 right) |
 | 48 | u8 | `reappui_key` | last re-press: key, `row*7+col` (half's coordinates) |
 | 49..50 | u16 LE | `reappui_ms` | last re-press: delay after release, ms |
+| 51..54 | u32 LE | `age_left_ms` | ms since the left half's last MATRIX or STATUS frame; `0xFFFFFFFF` = not seen since boot |
+| 55..58 | u32 LE | `age_right_ms` | same, right half. A half asleep has its radio off, so a growing age at rest is normal: it says "not heard for that long", not "link broken" |
+| 59..62 | u32 LE | `frames_left` | frames received from the left half |
+| 63..66 | u32 LE | `frames_right` | same, right half |
+| 67 | u8 | `link_q_left` | retransmission percentage the left half last reported in a STATUS (100 = 3 retries or more per frame); `0xFF` = no STATUS yet |
+| 68 | u8 | `link_q_right` | same, right half. It reports every 30 s while awake |
 
 **Recommended mapping for 4 signal bars:**
 ```

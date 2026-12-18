@@ -52,6 +52,7 @@ uint8_t rf_signal_q255(bool link_up, uint32_t hb_age_ms, uint8_t link_q)
 #include "board_rf.h"
 #include "esp_rom_sys.h"   /* esp_rom_delay_us: the short end of the settle wait */
 #include "rf_settle.h"     /* per-radio RX settle (pure, host-tested) */
+#include "rf_half_seen.h"  /* per-half link record for RF_STATUS */
 #include "rf_pairing.h"   /* rf_pairing_load_set_id_dongle, rf_apply_set_id */
 #if CONFIG_KASE_NRF_LINE_TEST
 #include "rf_line_test.h"
@@ -90,6 +91,14 @@ static SemaphoreHandle_t s_evt_sem;
 /* Last link_q announced by each slot (heartbeat or status frame).
  * Read by rf_rx_get_status() → CDC RF_STATUS. */
 static uint8_t s_link_q[RF_SLOT_COUNT];
+static rf_half_seen_t s_half_seen[2];   /* [0] left, [1] right */
+
+static void half_seen_note(uint8_t half)
+{
+    if (half != RF_HALF_LEFT && half != RF_HALF_RIGHT) return;
+    rf_half_seen_note(&s_half_seen[half == RF_HALF_RIGHT ? 1 : 0],
+                      (uint32_t)(esp_timer_get_time() / 1000));
+}
 
 /* ── Pairing window state (driven inside rf_rx_task) ── */
 static volatile bool s_pairing_mode = false;
@@ -359,6 +368,11 @@ static void drain_radio(rf_radio_t *radio, uint8_t slot)
             rf_status_t st;
             if (rf_decode_status(buf, n, &st)) {
                 s_link_q[slot] = st.link_q;
+                if (slot == RF_SLOT_KBD) {
+                    half_seen_note(st.half);
+                    if (st.half == RF_HALF_LEFT || st.half == RF_HALF_RIGHT)
+                        rf_half_seen_note_link_q(&s_half_seen[st.half == RF_HALF_RIGHT ? 1 : 0], st.link_q);
+                }
                 cache_battery_half(st.half, st.batt_dV, st.charging);
 #if CONFIG_KASE_DONGLE_FUSION
                 /* The left half announces its mode AND its keymap's fingerprint
@@ -401,6 +415,7 @@ static void drain_radio(rf_radio_t *radio, uint8_t slot)
              * engine, which merges the two halves and outputs the HID. */
             rf_matrix_t m;
             if (rf_decode_matrix(buf, n, &m)) {
+                half_seen_note(m.half);
                 /* A left half emitting RAW is in wireless mode: the dongle types.
                  * (In USB mode it emits no matrix, it announces via STATUS.) */
                 if (m.half == RF_HALF_LEFT) dongle_engine_set_left_usb(false);
@@ -790,6 +805,11 @@ void rf_rx_get_status(rf_link_status_t *out)
     out->pkt_dup_mouse = s_mouse.pkt_dup;
     out->link_q_kbd   = s_link_q[RF_SLOT_KBD];
     out->link_q_mouse = s_link_q[RF_SLOT_MOUSE];
+    for (int i = 0; i < 2; i++) {
+        out->age_half_ms[i] = rf_half_seen_age_ms(&s_half_seen[i], (uint32_t)now);
+        out->frames_half[i] = s_half_seen[i].frames;
+        out->link_q_half[i] = rf_half_seen_link_q(&s_half_seen[i]);
+    }
     out->radio_kbd_present   = s_kbd.present;
     out->radio_mouse_present = s_mouse.present;
 }

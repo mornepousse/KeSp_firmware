@@ -219,7 +219,8 @@ config KASE_KEY_STATS
         on the dongle" (2026-09-16). An NVS save stalls the instruction cache
         for the duration of a flash write — scanning and emission stop, and a
         keystroke caught in that window is lost. The stats CDC commands then
-        answer with zeros.
+        answer with zeros. On the dongle they count both halves, and the
+        table is saved only once typing has paused.
 
 config KASE_BATT_SENSE
     bool "Battery gauge: ADC read of VBAT_SENSE (Niphargus halves)"

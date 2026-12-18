@@ -98,10 +98,52 @@ static void test_fusion_timeout_par_moitie(void)
     TEST_ASSERT_EQ(n, 0, "nothing left after both halves expired");
 }
 
+/* The dongle's key statistics count a press on the 0 -> 1 edge between two
+ * replayed states, at the same (row, keymap column) the engine indexes. */
+static void test_fusion_nouveaux_appuis(void)
+{
+    fusion_state_t avant, apres;
+    memset(&avant, 0, sizeof(avant));
+    memset(&apres, 0, sizeof(apres));
+    uint8_t rows[16], cols[16];
+
+    TEST_ASSERT_EQ(fusion_new_presses(&avant, &apres, RF_HALF_COLS, true, rows, cols, 16), 0,
+                   "no change, no press");
+
+    rf_matrix_t l = mk(RF_HALF_LEFT, 1, 2);
+    fusion_apply(&apres, &l, 1000);
+    uint8_t n = fusion_new_presses(&avant, &apres, RF_HALF_COLS, true, rows, cols, 16);
+    TEST_ASSERT_EQ(n, 1, "left press seen");
+    TEST_ASSERT(has(rows, cols, n, 1, 2), "left in its direct column");
+
+    /* Same key still held, one more on the right: only the new one counts. */
+    avant = apres;
+    rf_matrix_t r = mk(RF_HALF_RIGHT, 1, 0);
+    fusion_apply(&apres, &r, 1000);
+    n = fusion_new_presses(&avant, &apres, RF_HALF_COLS, true, rows, cols, 16);
+    TEST_ASSERT_EQ(n, 1, "a held key is not counted again");
+    TEST_ASSERT(has(rows, cols, n, 1, 13), "right in its mirrored column");
+
+    /* A release is not a press. */
+    avant = apres;
+    memset(&apres, 0, sizeof(apres));
+    TEST_ASSERT_EQ(fusion_new_presses(&avant, &apres, RF_HALF_COLS, true, rows, cols, 16), 0,
+                   "release counts nothing");
+
+    /* Bounded by max. */
+    memset(&avant, 0, sizeof(avant));
+    apres = avant;
+    rf_bitmap_set(apres.left.bitmap, 0, 0, true);
+    rf_bitmap_set(apres.left.bitmap, 0, 1, true);
+    TEST_ASSERT_EQ(fusion_new_presses(&avant, &apres, RF_HALF_COLS, true, rows, cols, 1), 1,
+                   "bounded by max");
+}
+
 void test_fusion_state(void)
 {
     TEST_SUITE("Fusion state (dongle, two half-matrices)");
     test_fusion_route_et_collecte();
     test_fusion_identite_inconnue_ignoree();
     test_fusion_timeout_par_moitie();
+    test_fusion_nouveaux_appuis();
 }

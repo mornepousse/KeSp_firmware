@@ -176,6 +176,21 @@ static inline uint8_t fusion_collect(const fusion_state_t *fs, uint8_t cols,
                        out_row, out_col, max);
 }
 
+/* Keys down in `apres` and not in `avant`, as fusion_collect positions them.
+ * The dongle's statistics count these. Bounded to max. */
+static inline uint8_t fusion_new_presses(const fusion_state_t *avant,
+                                         const fusion_state_t *apres, uint8_t cols,
+                                         bool right_mirror, uint8_t *out_row,
+                                         uint8_t *out_col, uint8_t max)
+{
+    uint8_t new_left[RF_HALF_BITMAP_BYTES], new_right[RF_HALF_BITMAP_BYTES];
+    for (uint8_t i = 0; i < RF_HALF_BITMAP_BYTES; i++) {
+        new_left[i]  = (uint8_t)(apres->left.bitmap[i]  & ~avant->left.bitmap[i]);
+        new_right[i] = (uint8_t)(apres->right.bitmap[i] & ~avant->right.bitmap[i]);
+    }
+    return fuse_halves(new_left, new_right, cols, right_mirror, out_row, out_col, max);
+}
+
 /* ── Cadence: when must the right half transmit? ────────────────────────────
  *
  * Tested on host in test/test_half_tx_cadence.c.

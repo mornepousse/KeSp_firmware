@@ -94,6 +94,8 @@ add_executable(test_runner
     test_half_state.c
     test_fuse_halves.c
     test_fusion_state.c
+    test_rf_half_seen.c
+    test_rf_link_q.c
     test_config_sync.c
     test_fusion_route.c
     test_matrix_bitmap.c
@@ -133,6 +135,7 @@ add_executable(test_runner
     ../main/input/mouse_buttons.c
     ../main/input/mouse_wheel.c
     test_hid_dedup.c
+    test_hid_boot.c
     test_oled_stats.c
     ../main/display/oled/oled_stats.c
     test_link_frame.c

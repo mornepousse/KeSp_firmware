@@ -907,6 +907,29 @@ means a test, or a line.
   `half_link.c` now only contains the right, `kbd_relay_tx.c` only the
   left; sleep no longer has an #if ladder by role for the radio.
 
+- [test:test_hid_boot] [smoke:UEFI boot menu] Under the HID boot protocol
+  (a BIOS/UEFI sends SET_PROTOCOL 0 to our boot-keyboard interface) the
+  keyboard report goes out as the bare 8 bytes, without report ID, and no
+  mouse report is sent; report mode (any OS) is unchanged. The ID 1 in front
+  was read as Left Ctrl held and froze systemd-boot on Enter
+  (docs/USB_BOOT_PROTOCOL.md). Wired boards and the dongle alike.
+- [test:test_rf_half_seen] CDC RF_STATUS reports each half separately (bytes
+  51..68: age of its last frame, frames received, retransmission % it last
+  reported), from the identity in its MATRIX and STATUS frames: both share the
+  keyboard slot, and the historic `left`/`right` fields are the keyboard and
+  mouse slots.
+- [test:test_rf_link_q] [test:test_link_q_mesure_a_l_emission] STATUS.link_q is
+  the half's real retransmission percentage since its last STATUS, measured by
+  the radio owner on every send; it was hard-coded to 0, so the dongle's
+  `sig` only ever reflected the age of the last frame. Excursions (left on USB)
+  are not measured. At rest the last measure stands.
+- [test:test_fusion_nouveaux_appuis] [test:test_key_stats_idle_save_due] The
+  dongle keeps the typing statistics (CDC KEYSTATS/BIGRAMS, monitor keys_total,
+  WPM), the halves still count nothing: one count per press edge between two
+  replayed states, 4 x 14 at the keymap's position, both halves. The per-key
+  table reaches NVS only after 10 s without a keystroke and 60 s since the last
+  save, never while typing (the write stops the cache, so the radio task and the
+  engine). Bigrams stay in RAM. Typing while the left is on USB is not counted.
 - [test:test_fusion_file] The dongle's engine REPLAYS every received
   transition, in order (`comm/rf/fusion_file.h`, an 8-state fused queue):
   a press + release falling between two cycles make two cycles, a tap

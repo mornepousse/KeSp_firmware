@@ -49,15 +49,16 @@ static inline void put_u32_le(uint8_t *p, uint32_t v)
 
 /* ── KS_CMD_RF_STATUS ───────────────────────────────────────────────
  * Request: no payload.
- * Response (51 bytes):
+ * Response (69 bytes):
  *   [0]    flags         bit0=keyboard link, bit1=mouse link,
  *                        bit2=radio 1 PRESENT, bit3=radio 2 PRESENT,
  *                        bits4-7=rsvd
  *                        (present = the module answered the SPI probe; an
  *                         absent radio will never listen, which no link
  *                         bit could distinguish)
- *   [1]    sig_left      rf_signal_q255(link_up,age,link_q) — 0..255, 0=down
- *   [2]    sig_right     idem for the right half
+ *   [1]    sig_kbd       rf_signal_q255(link_up,age,link_q) — 0..255, 0=down;
+ *                        the keyboard SLOT, both halves together
+ *   [2]    sig_mouse     idem for the mouse slot, NOT the right half
  *   [3..6]   age_kbd     u32 LE ms since the last keyboard packet
  *   [7..10]  age_mouse   idem for the mouse
  *   [11..14] pkt_rx_kbd  u32 LE accepted keyboard packets
@@ -75,6 +76,11 @@ static inline void put_u32_le(uint8_t *p, uint32_t v)
  *            reports sent / refused (silent access point);
  *   [39..40] reprises u16 LE, [41..42] reprises_ratees u16 LE: bus suspended
  *            on send -> remote wake requested / still suspended 100 ms later.
+ *   [51..54] age_left_ms, [55..58] age_right_ms u32 LE: since that half's last
+ *            frame, 0xFFFFFFFF = not seen since boot;
+ *   [59..62] frames_left, [63..66] frames_right u32 LE: its accepted frames;
+ *   [67] link_q_left, [68] link_q_right: retransmission % it last reported,
+ *            0xFF = no STATUS yet.
  */
 static void bin_cmd_rf_status(uint8_t cmd, const uint8_t *p, uint16_t l)
 {
@@ -83,7 +89,7 @@ static void bin_cmd_rf_status(uint8_t cmd, const uint8_t *p, uint16_t l)
     rf_link_status_t st;
     rf_rx_get_status(&st);
 
-    uint8_t buf[51];
+    uint8_t buf[69];
     buf[0] = (uint8_t)((st.link_kbd             ? 0x01 : 0) |
                        (st.link_mouse           ? 0x02 : 0) |
                        (st.radio_kbd_present    ? 0x04 : 0) |
@@ -119,8 +125,12 @@ static void bin_cmd_rf_status(uint8_t cmd, const uint8_t *p, uint16_t l)
     put_u32_le(&buf[43], 0);
     buf[47] = buf[48] = 0; put_u16_le(&buf[49], 0);
 #endif
-    {
-    }
+    put_u32_le(&buf[51], st.age_half_ms[0]);
+    put_u32_le(&buf[55], st.age_half_ms[1]);
+    put_u32_le(&buf[59], st.frames_half[0]);
+    put_u32_le(&buf[63], st.frames_half[1]);
+    buf[67] = st.link_q_half[0];
+    buf[68] = st.link_q_half[1];
 
     ks_respond(cmd, KS_STATUS_OK, buf, sizeof(buf));
 }

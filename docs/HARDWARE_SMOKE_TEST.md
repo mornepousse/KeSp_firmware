@@ -57,6 +57,11 @@ in the PR/release.
 - [ ] **Held key**: hold Backspace ≥ 10 s with nothing else — the host keeps
       auto-repeating without a stutter, the heartbeat shows `vetos=key`, no
       `light sleep` line until release.
+- [ ] **UEFI boot menu**: reboot with only the KaSe as keyboard (dongle, or
+      a wired board), in systemd-boot move with the arrows and press Enter on
+      an entry → it boots (it froze before the boot-protocol fix). Then `e`
+      on an entry and type a few letters: they appear as letters, not as
+      Ctrl+letter shortcuts.
 - [ ] **RF trace (dongle)**: remapping software closed, `fuser` the dongle
       port first. Send `KS BA [01 1E 00]` (start, 30 s) → `KR BA 00` ack
       `[01][session u32][1E 00]` (the session +1 at every start, repeated by

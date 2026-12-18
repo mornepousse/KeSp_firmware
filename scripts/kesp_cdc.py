@@ -58,10 +58,13 @@ def rfstat(p: bytes) -> str:
     usb = struct.unpack("<4H", p[35:43]) if len(p) >= 43 else (-1, -1, -1, -1)
     repress = struct.unpack("<I", p[43:47])[0] if len(p) >= 47 else -1
     rh, rk, rms = (p[47], p[48], struct.unpack("<H", p[49:51])[0]) if len(p) >= 51 else (0, 0, 0)
+    halves = struct.unpack("<4I", p[51:67]) if len(p) >= 67 else None
+    lq = (p[67], p[68]) if len(p) >= 69 else ("?", "?")
     return (f"flags=0x{flags:02X} sig_kbd={sig_kbd} age_kbd={age_k}ms pkt_rx_kbd={rx_k} pkt_dup_kbd={dup_k} "
             f"overwritten_transitions={overwritten} engine_gap_max={gap}ms "
             f"usb_ok={usb[0]} usb_refused={usb[1]} resumes={usb[2]} resumes_failed={usb[3]} "
-            f"re_presses={repress} last=half{rh}:key{rk}:{rms}ms")
+            f"re_presses={repress} last=half{rh}:key{rk}:{rms}ms"
+            + (f" left: age={halves[0]}ms frames={halves[2]} retries={lq[0]}% right: age={halves[1]}ms frames={halves[3]} retries={lq[1]}%" if halves else ""))
 
 
 def main() -> None:
