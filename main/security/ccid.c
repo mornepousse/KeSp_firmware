@@ -403,10 +403,15 @@ static void ccid_dispatch(uint8_t rhport, uint32_t xferred)
     uint16_t resp_len;
     switch (msg_type) {
     case PC_TO_RDR_ICC_POWER_ON:
+        openpgp_card_session_reset();   /* a fresh card: no PIN carried over (F14) */
         resp_len = ccid_build_datablock(bSlot, bSeq, s_atr, sizeof(s_atr));
         break;
 
     case PC_TO_RDR_ICC_POWER_OFF:
+        openpgp_card_session_reset();   /* the card is gone: so is its PIN (F14) */
+        resp_len = ccid_build_slotstatus(bSlot, bSeq);
+        break;
+
     case PC_TO_RDR_GET_SLOT_STATUS:
         resp_len = ccid_build_slotstatus(bSlot, bSeq);
         break;
@@ -462,6 +467,7 @@ static void ccid_drv_reset(uint8_t rhport)
     s_ep_in        = 0;
     s_busy         = false;
     s_final_queued = false;
+    openpgp_card_session_reset();   /* unplug, host reboot: the PIN goes (F14) */
 }
 
 static uint16_t ccid_drv_open(uint8_t rhport,

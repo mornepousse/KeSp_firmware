@@ -1,4 +1,5 @@
 #include "hid_bluetooth_manager.h"
+#include "ble_policy.h"
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -97,7 +98,8 @@ void hidd_event_callback(esp_hidd_cb_event_t event, esp_hidd_cb_param_t *param)
 		case ESP_HIDD_EVENT_BLE_CONNECT: {
             ESP_LOGI(HID_DEMO_TAG, "BLE_CONNECT conn_id=%d", param->connect.conn_id);
             hid_conn_id = param->connect.conn_id;
-            sec_conn = true;
+            /* Not ready yet: keystrokes wait for AUTH_CMPL, i.e. an encrypted
+             * link (security scan 2026-12-18, F15). */
             break;
         }
         case ESP_HIDD_EVENT_BLE_DISCONNECT: {
@@ -135,7 +137,11 @@ void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *par
         for(int i = 0; i < ESP_BD_ADDR_LEN; i++) {
              ESP_LOGD(HID_DEMO_TAG, "%x:",param->ble_security.ble_req.bd_addr[i]);
         }
-        esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
+        {
+            bool ok = ble_pair_request_ok(bt_pairing_mode, bt_slots[bt_active_slot].valid);
+            if (!ok) ESP_LOGW(HID_DEMO_TAG, "pairing request refused: not in pairing mode");
+            esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, ok);
+        }
 	 break;
      case ESP_GAP_BLE_AUTH_CMPL_EVT:
         if(!param->ble_security.auth_cmpl.success) {
@@ -216,7 +222,9 @@ void init_hid_bluetooth(void)
     esp_hidd_register_callbacks(hidd_event_callback);
 
     /* set the security iocap & auth_req & key size & init key response key parameters to the stack*/
-    esp_ble_auth_req_t auth_req = ESP_LE_AUTH_BOND;     //bonding with peer device after authentication
+    /* Secure Connections + bonding (F16): LE Legacy Just Works keys fall to a
+     * passive listener of the pairing. A host without SC still pairs (legacy). */
+    esp_ble_auth_req_t auth_req = ESP_LE_AUTH_REQ_SC_BOND;
     esp_ble_io_cap_t iocap = ESP_IO_CAP_NONE;           //set the IO capability to No output No input
     uint8_t key_size = 16;      //the key size should be 7~16 bytes
     uint8_t init_key = ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK;

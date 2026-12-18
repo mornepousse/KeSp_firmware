@@ -169,6 +169,11 @@ rf_rx_decision_t rf_rx_dispatch(const uint8_t *buf, uint16_t n, bool tracing);
 bool rf_rx_route_reaches_engine(rf_rx_route_t r);
 /* Any route drain_radio has code for (everything but OTHER and STRESS_DROP). */
 bool rf_rx_route_has_handler(rf_rx_route_t r);
+/* May a HIDREPORT of sub-type `sub` reach the host? Under fusion only the
+ * mouse's: no keyboard sends a finished keyboard report any more, and one
+ * forged over the radio would type past the keymap (security scan
+ * 2026-12-18, F1). */
+bool rf_rx_hidreport_sub_ok(uint8_t sub, bool fusion);
 
 /* ── Output budget: a frame is written WHOLE or not at all ───────────────
  * Number of records of `kind` whose encoded frame (header + k records + CRC)

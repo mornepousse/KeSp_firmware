@@ -517,6 +517,19 @@ static void test_rf_trace_ctl_delta_u16(void)
     TEST_ASSERT_EQ(rf_trace_delta_u16(0x10u, &prev), 0x20, "the u32 total wraps: delta modulo 2^32");
 }
 
+/* Security scan 2026-12-18 (F1): under fusion no keyboard sends a finished
+ * keyboard report (the halves send their matrix), but the dongle still typed
+ * any it received: one forged frame typed arbitrary keys on the host,
+ * bypassing the keymap. The mouse's reports still pass. */
+static void test_rf_rx_fusion_refuses_a_finished_keyboard_report(void)
+{
+    TEST_ASSERT(!rf_rx_hidreport_sub_ok(RF_HID_SUB_KBD, true), "fusion: keyboard report refused");
+    TEST_ASSERT(rf_rx_hidreport_sub_ok(RF_HID_SUB_MOUSE, true), "fusion: mouse report kept");
+    TEST_ASSERT(rf_rx_hidreport_sub_ok(RF_HID_SUB_KBD, false), "pre-fusion: keyboard report kept");
+    TEST_ASSERT(rf_rx_hidreport_sub_ok(RF_HID_SUB_MOUSE, false), "pre-fusion: mouse report kept");
+    TEST_ASSERT(!rf_rx_hidreport_sub_ok(0x7F, false), "unknown sub-type refused");
+}
+
 void test_rf_trace_ctl(void)
 {
     TEST_SUITE("rf_trace_ctl");
@@ -534,4 +547,5 @@ void test_rf_trace_ctl(void)
     TEST_RUN(test_rf_trace_ctl_rx_flags);
     TEST_RUN(test_rf_trace_ctl_delta_u16);
     TEST_RUN(test_rf_rx_dispatch_never_hands_a_stress_frame_to_a_handler);
+    TEST_RUN(test_rf_rx_fusion_refuses_a_finished_keyboard_report);
 }

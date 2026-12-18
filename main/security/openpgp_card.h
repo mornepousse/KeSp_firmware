@@ -60,6 +60,14 @@ typedef struct {
 void openpgp_card_init(const openpgp_card_hooks_t *hooks);
 
 /*
+ * End the card session: deselect the applet and forget every verified PIN.
+ * The CCID layer calls it on ICC power-on/off and on a USB bus reset, so a
+ * session never outlives the program that opened it (security scan
+ * 2026-12-18, F14). PINs, counters and keys are untouched.
+ */
+void openpgp_card_session_reset(void);
+
+/*
  * Wipe all DOs, restore factory PINs / retry counters, reset session
  * state, and repopulate all factory-default DOs.
  * Returns true if all persist operations succeeded (key_persist + DO defaults).

@@ -69,6 +69,12 @@ uint8_t rf_signal_q255(bool link_up, uint32_t hb_age_ms, uint8_t link_q)
 #include "freertos/semphr.h"
 #include <string.h>
 
+#if CONFIG_KASE_DONGLE_FUSION
+#define RX_FUSION true
+#else
+#define RX_FUSION false
+#endif
+
 static const char *TAG = "rf_rx";
 
 /* Radio 1 → keyboard slot, radio 2 → mouse slot. The name states the role; the
@@ -398,13 +404,14 @@ static void drain_radio(rf_radio_t *radio, uint8_t slot)
                 cache_battery_half(RF_HALF_LEFT, h.batt_dV, 0);   /* old format: left half only */
             }
         } else if (d.route == RF_RX_ROUTE_HIDREPORT) {
-            /* The keyboard has already run its engine: pushed on as-is.
+            /* The sender has already run its engine: pushed on as-is.
              * Under fusion mode the KEYBOARD no longer emits finished HID (it
-             * sends its raw matrix, see PKT_TYPE_MATRIX) — but the
-             * Conchodytes MOUSE keeps emitting finished HID on its slot. This
-             * path therefore stays necessary in both modes. */
+             * sends its raw matrix, see PKT_TYPE_MATRIX), so a keyboard report
+             * is refused (F1); the Conchodytes MOUSE keeps emitting finished
+             * HID on its slot, so this path stays for it. */
             uint8_t sub, mod, kb[6], btn; int8_t x, y, w;
-            if (rf_decode_hidreport(buf, n, &sub, &mod, kb, &btn, &x, &y, &w)) {
+            if (rf_decode_hidreport(buf, n, &sub, &mod, kb, &btn, &x, &y, &w)
+                && rf_rx_hidreport_sub_ok(sub, RX_FUSION)) {
                 if (sub == RF_HID_SUB_KBD)        { hid_send_keyboard(mod, kb); delivered = true; }
                 else if (sub == RF_HID_SUB_MOUSE) { hid_send_mouse(btn, x, y, w); delivered = true; }
             }

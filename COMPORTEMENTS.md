@@ -646,6 +646,24 @@ means a test, or a line.
   LT (layer-tap) cannot win the layer recompute: only a valid release
   participates in it.
 
+## Security — card session, BLE, radio reports
+
+- [test:test_verify_commits_the_counter_before_comparing] OpenPGP VERIFY and
+  CHANGE REFERENCE DATA spend the try and write the retry counter to NVS
+  BEFORE comparing the PIN; a correct PIN then restores it. A failed write
+  refuses the try (6581). Cutting power on a wrong guess no longer keeps
+  the counter.
+- [test:test_session_reset_forgets_the_pin] A CCID power-on, power-off or
+  USB bus reset ends the card session (`openpgp_card_session_reset`):
+  deselected, every verified PIN forgotten.
+- [test:test_ble_policy] A BLE pairing request is accepted only in pairing
+  mode or on an empty slot; a bonded host reconnects without pairing.
+  Keystrokes go out over BLE only after AUTH_CMPL (encrypted link), never
+  on the bare connection; pairing asks for Secure Connections with bonding.
+- [test:test_rf_rx_fusion_refuses_a_finished_keyboard_report] Under fusion
+  the dongle types no finished KEYBOARD report from the radio (the halves
+  send their matrix); the mouse's reports still pass.
+
 ## Niphargus — 5 V handshake
 
 - [test:test_lost_probe_eventually_reprobes] After a lost probe, the 5 V

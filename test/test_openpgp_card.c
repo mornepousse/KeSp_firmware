@@ -1276,24 +1276,82 @@ static void test_pin_persist_triggers(void)
     TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x63C2, "wrong verify -> 63C2");
     TEST_ASSERT_EQ(g_pin_persist_calls, 1, "persist==1 after wrong verify");
 
-    /* Correct VERIFY (counter was 2, below max 3) → persist */
+    /* Correct VERIFY: the decrement is committed first (F30), then restored */
     clen = build_verify(0x81, pw1, 6, cmd);
     rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
     TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x9000, "correct verify -> 9000");
-    TEST_ASSERT_EQ(g_pin_persist_calls, 2, "persist==2 after correct verify (counter restored)");
+    TEST_ASSERT_EQ(g_pin_persist_calls, 3, "persist==3 after correct verify (decrement, restore)");
 
-    /* Correct VERIFY again (counter already at max 3) → NO persist */
-    clen = build_verify(0x81, pw1, 6, cmd);
-    rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
-    TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x9000, "second correct verify -> 9000");
-    TEST_ASSERT_EQ(g_pin_persist_calls, 2, "persist still==2 (counter was already max)");
-
-    /* CHANGE PW1 with correct old → persist */
+    /* CHANGE PW1 with correct old → decrement committed, then the new PIN */
     static const uint8_t new_pw1[] = {'6','5','4','3','2','1'};
     clen = build_change_ref(0x81, pw1, 6, new_pw1, 6, cmd);
     rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
     TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x9000, "change pw1 -> 9000");
-    TEST_ASSERT_EQ(g_pin_persist_calls, 3, "persist==3 after CHANGE PW1");
+    TEST_ASSERT_EQ(g_pin_persist_calls, 5, "persist==5 after CHANGE PW1");
+}
+
+/* Security scan 2026-12-18 (F14): a card power-off, power-on or USB reset
+ * left the PIN verified, so a session opened by one program served the next
+ * one (another user, another process) without the PIN. */
+static void test_session_reset_forgets_the_pin(void)
+{
+    openpgp_card_hooks_t h = { .sign = fake_sign, .confirm = fake_confirm, .pubkey = fake_pubkey };
+    setup_card(&h);
+    g_confirm_retval = 1;
+    uint8_t cmd[64], rsp[256];
+    uint16_t clen, rlen;
+    uint8_t hash[20];
+    memset(hash, 0xCC, 20);
+
+    do_select(cmd, rsp);
+    do_verify_pw3(cmd, rsp);
+    static const uint8_t key_d[32] = {0xCC};
+    do_import_key(key_d, cmd, rsp);
+    static const uint8_t pw1[] = {'1','2','3','4','5','6'};
+    clen = build_verify(0x81, pw1, 6, cmd);
+    rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
+    TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x9000, "VERIFY 81 ok");
+
+    openpgp_card_session_reset();
+
+    clen = build_pso_cds(hash, sizeof(hash), cmd);
+    rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
+    TEST_ASSERT(sw_of(rsp, rlen) != 0x9000, "after a reset: no signature without SELECT");
+    do_select(cmd, rsp);
+    clen = build_pso_cds(hash, sizeof(hash), cmd);
+    rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
+    TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x6982, "after a reset: the PIN is asked again");
+}
+
+/* Security scan 2026-12-18 (F30): the counter was decremented and persisted
+ * only AFTER a wrong compare, so cutting power on a wrong guess before the
+ * NVS write kept the counter — the 3-try limit never bit. The decrement must
+ * reach NVS BEFORE the compare, a correct PIN then restores it. */
+extern uint8_t g_pin_persist_pw1_retry[8];
+static void test_verify_commits_the_counter_before_comparing(void)
+{
+    openpgp_card_hooks_t h = { .sign = fake_sign, .confirm = fake_confirm, .pubkey = fake_pubkey };
+    setup_card(&h);
+    g_pin_persist_calls = 0;
+    uint8_t cmd[64], rsp[256];
+    uint16_t clen, rlen;
+    do_select(cmd, rsp);
+
+    static const uint8_t pw1[] = {'1','2','3','4','5','6'};
+    clen = build_verify(0x81, pw1, 6, cmd);
+    rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
+    TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x9000, "correct PIN -> 9000");
+    TEST_ASSERT_EQ(g_pin_persist_calls, 2, "a correct PIN at the maximum still writes twice");
+    TEST_ASSERT_EQ(g_pin_persist_pw1_retry[0], 2, "first write: the counter decremented, before the compare");
+    TEST_ASSERT_EQ(g_pin_persist_pw1_retry[1], 3, "second write: restored after a correct PIN");
+
+    static const uint8_t wrong[] = {'X','X','X','X','X','X'};
+    g_pin_persist_calls = 0;
+    clen = build_verify(0x81, wrong, 6, cmd);
+    rlen = openpgp_card_apdu(cmd, clen, rsp, sizeof(rsp));
+    TEST_ASSERT_EQ(sw_of(rsp, rlen), 0x63C2, "wrong PIN -> 63C2");
+    TEST_ASSERT_EQ(g_pin_persist_calls, 1, "a wrong PIN: the one early write");
+    TEST_ASSERT_EQ(g_pin_persist_pw1_retry[0], 2, "the decrement committed");
 }
 
 /* ------------------------------------------------------------------ */
@@ -2206,6 +2264,8 @@ TEST_RUN(test_change_ref_extended_lc_no_truncation);
     TEST_RUN(test_change_pw_rules);
     TEST_RUN(test_change_pw_clears_verified);
     TEST_RUN(test_pin_persist_triggers);
+    TEST_RUN(test_verify_commits_the_counter_before_comparing);
+    TEST_RUN(test_session_reset_forgets_the_pin);
     /* Task 8b: INS 0x47 P1=0x81 READ PUBLIC KEY */
     TEST_RUN(test_read_pubkey_no_key);
     TEST_RUN(test_read_pubkey_ok);

@@ -33,6 +33,7 @@ static const uint8_t PW3_DEFAULT[8]  = {'1','2','3','4','5','6','7','8'};
 #define SW_INS_NOT_SUP     0x6D00u  /* instruction not supported */
 #define SW_WRONG_P1P2      0x6A86u  /* incorrect parameters P1-P2 */
 #define SW_WRONG_DATA      0x6A80u  /* incorrect data field */
+#define SW_MEMORY_FAILURE  0x6581u  /* memory failure (the retry counter could not be committed) */
 
 /* ------------------------------------------------------------------ */
 /* Factory-default Data Object values (OpenPGP 3.4)                   */
@@ -429,16 +430,21 @@ static uint16_t build_pubkey_response(int slot, uint8_t *out, uint16_t out_max)
 /* Public API — lifecycle                                              */
 /* ------------------------------------------------------------------ */
 
+void openpgp_card_session_reset(void)
+{
+    s_selected          = false;
+    s_pw1_sign_verified = false;
+    s_pw1_user_verified = false;
+    s_pw3_verified      = false;
+}
+
 void openpgp_card_init(const openpgp_card_hooks_t *hooks)
 {
     s_hooks = hooks;
 
     /* Reset session state */
-    s_selected          = false;
+    openpgp_card_session_reset();
     s_terminated        = false;
-    s_pw1_sign_verified = false;
-    s_pw1_user_verified = false;
-    s_pw3_verified      = false;
 
     /* Factory PIN baseline. On target, NVS-backed PIN state (Task 6,
      * openpgp_card_load) overrides these after init; until then a fresh
@@ -646,23 +652,26 @@ uint16_t openpgp_card_apdu(const uint8_t *in, uint16_t in_len,
         if (a.lc == 0)
             return sw_only(out, out_max, (uint16_t)(0x63C0u | *retry));
 
-        /* PIN comparison — constant-time to avoid length/position oracle */
-        if (!ct_pin_equal(a.data, a.lc, pin, pinlen)) {
-            /* duplicated in VERIFY/CHANGE; extract pin_wrong() if a third user appears (e.g. INS 2C) */
-            (*retry)--;
-            pin_persist();
-            return sw_only(out, out_max, (uint16_t)(0x63C0u | *retry));
+        /* The try is spent and COMMITTED before the compare (security scan
+         * 2026-12-18, F30): decremented only after a mismatch, cutting power
+         * before that write kept the counter and the 3-try limit never bit.
+         * Refuse the try if the commit fails. */
+        (*retry)--;
+        if (!pin_persist()) {
+            (*retry)++;
+            return sw_only(out, out_max, SW_MEMORY_FAILURE);
         }
 
-        /* Correct PIN — reset counter, set mode-specific verified flag.
-         * Only persist when the counter actually changed (was below max), to
-         * avoid an NVS write on every routine VERIFY of an unblocked card. */
-        uint8_t old_retry = *retry;
+        /* PIN comparison — constant-time to avoid length/position oracle */
+        if (!ct_pin_equal(a.data, a.lc, pin, pinlen))
+            return sw_only(out, out_max, (uint16_t)(0x63C0u | *retry));
+
+        /* Correct PIN — restore the counter, set mode-specific verified flag. */
         *retry = (is_pw1 ? PW1_RETRY_MAX : PW3_RETRY_MAX);
         if      (a.p2 == 0x81) s_pw1_sign_verified = true;
         else if (a.p2 == 0x82) s_pw1_user_verified = true;
         else                   s_pw3_verified       = true;
-        if (old_retry != *retry) pin_persist();
+        pin_persist();
         return sw_only(out, out_max, SW_OK);
     }
 
@@ -700,12 +709,16 @@ uint16_t openpgp_card_apdu(const uint8_t *in, uint16_t in_len,
             return sw_only(out, out_max, SW_WRONG_DATA);
         uint8_t new_len = (uint8_t)new_len16;
 
-        /* Verify old PIN — constant-time compare; mismatch decrements counter */
-        if (!ct_pin_equal(a.data, old_len, pin, old_len)) {
-            (*retry)--;
-            pin_persist();
-            return sw_only(out, out_max, (uint16_t)(0x63C0u | *retry));
+        /* The try is committed before the compare, as in VERIFY (F30). */
+        (*retry)--;
+        if (!pin_persist()) {
+            (*retry)++;
+            return sw_only(out, out_max, SW_MEMORY_FAILURE);
         }
+
+        /* Verify old PIN — constant-time compare */
+        if (!ct_pin_equal(a.data, old_len, pin, old_len))
+            return sw_only(out, out_max, (uint16_t)(0x63C0u | *retry));
 
         /* Correct old PIN — store new PIN, reset retry, clear verified flags */
         memcpy(pin, a.data + old_len, new_len);
@@ -1327,7 +1340,13 @@ void openpgp_card_load(void)
 
 static bool key_persist(void) { return true; }
 int  g_pin_persist_calls = 0;
-static bool pin_persist(void) { g_pin_persist_calls++; return true; }
+uint8_t g_pin_persist_pw1_retry[8];   /* s_pw1_retry at each persist, in order */
+static bool pin_persist(void)
+{
+    if (g_pin_persist_calls < 8) g_pin_persist_pw1_retry[g_pin_persist_calls] = s_pw1_retry;
+    g_pin_persist_calls++;
+    return true;
+}
 void openpgp_card_load(void) { /* host: no NVS */ }
 
 #endif

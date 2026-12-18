@@ -191,6 +191,12 @@ bool rf_rx_route_has_handler(rf_rx_route_t r)
            r == RF_RX_ROUTE_HIDREPORT || r == RF_RX_ROUTE_MATRIX;
 }
 
+bool rf_rx_hidreport_sub_ok(uint8_t sub, bool fusion)
+{
+    if (sub == RF_HID_SUB_MOUSE) return true;
+    return sub == RF_HID_SUB_KBD && !fusion;
+}
+
 size_t rf_trace_batch_fit(uint32_t room, uint8_t kind)
 {
     size_t rs = rf_trace_rec_size(kind);
