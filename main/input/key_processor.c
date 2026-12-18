@@ -28,6 +28,10 @@
 #ifndef SEC_CONFIRM_LOCAL_COLS
 #define SEC_CONFIRM_LOCAL_COLS MATRIX_COLS   /* host tests override it (test/CMakeLists.txt) */
 #endif
+/* The dongle scans no matrix: every column it sees came over the radio. */
+#if defined(CONFIG_KASE_DEVICE_ROLE_DONGLE) && SEC_CONFIRM_LOCAL_COLS != 0
+#error "a dongle has no local column: define SEC_CONFIRM_LOCAL_COLS 0 in its board.h"
+#endif
 
 static const char *TAG = "KEY_PROC";
 
@@ -306,7 +310,14 @@ static uint8_t process_advanced_key(uint16_t kc, uint8_t row, uint8_t col)
             && !chest_gate_press()) sec_confirm_authorize();
         return 0;
     }
-    if (kc == K_CHEST_NEXT) { if (is_new_press(row, col)) chest_gate_mode_next(); return 0; }
+    /* Left half only, like K_SEC_CONFIRM (security scan 2026-12-18, F24): a
+     * remote column arrives over the unauthenticated radio, and the mode
+     * decides what the chest exposes to the host (storage, PGP keys). */
+    if (kc == K_CHEST_NEXT) {
+        if (is_new_press(row, col) && sec_confirm_from_local(col, SEC_CONFIRM_LOCAL_COLS, KEYMAP_COLS))
+            chest_gate_mode_next();
+        return 0;
+    }
     /* Not left-only: browsing the accounts and asking for a code carry no
      * authority by themselves (only K_SEC_CONFIRM arms/authorizes) — Mae,
      * 2026-09-29. During a prompt PREV/NEXT cancel it instead (a cancel can

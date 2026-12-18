@@ -49,6 +49,10 @@
 /* Both halves are the same PCB flipped over: the right half's columns run
  * high, reversed. The conversion belongs to the engine (half_col_to_keymap). */
 #define BOARD_REMOTE_COLS_MIRRORED  1
+/* No column is local here: both halves reach the engine over the radio, which
+ * anyone can forge. K_SEC_CONFIRM (and the chest keys) must confirm nothing
+ * on the dongle (security scan 2026-12-18, F13). */
+#define SEC_CONFIRM_LOCAL_COLS  0
 #endif
 
 /* ── NRF24L01+ pinout (extracted from dongle.kicad_sch netlist) ─ */

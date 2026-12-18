@@ -510,6 +510,12 @@ means a test, or a line.
   [test:test_sec_confirm_from_local].
   K_CHEST_NEXT requests the next chest USB mode once per physical press
   [test:test_kp_chest_next_requests_a_mode_change_once].
+  Like K_SEC_CONFIRM, K_CHEST_NEXT from the right half is ignored: the mode
+  decides what the chest exposes to the host
+  [test:test_kp_chest_next_ignores_a_remote_column]. On the dongle no column
+  is local (`SEC_CONFIRM_LOCAL_COLS 0`, an `#error` otherwise): both halves
+  arrive over the radio, so neither key confirms anything there
+  [test:test_sec_confirm_from_local].
   K_OATH_PREV/K_OATH_NEXT queue a cursor move over the TOTP accounts, one
   step per physical press, saturating the queued delta at +-16 steps, and
   touching no other channel (not a code request, not a mode change, not a

@@ -824,6 +824,21 @@ static void test_kp_chest_next_requests_a_mode_change_once(void)
     TEST_ASSERT_EQ(keycodes[0], 0, "absorbed, not typed");
 }
 
+/* Security scan 2026-12-18 (F24): the right half's columns arrive over the
+ * unauthenticated radio, so a forged frame could switch the chest's USB mode
+ * (storage, PGP keys loaded...). Left-only, like K_SEC_CONFIRM. */
+static void test_kp_chest_next_ignores_a_remote_column(void)
+{
+    reset_kp_state();
+    (void)chest_gate_take_mode_next();
+    keymaps[0][0][5] = T_K_CHEST_NEXT;     /* remote column (>= SEC_CONFIRM_LOCAL_COLS) */
+    press_key(0, 0, 5);
+    build_keycode_report();
+    TEST_ASSERT(!chest_gate_take_mode_next(), "right half: no mode change");
+    TEST_ASSERT_EQ(keycodes[0], 0, "absorbed, not typed");
+    keymaps[0][0][5] = 0;
+}
+
 /* K_OATH_NEXT: one new press -> +1 queued, and ONLY the nav channel (M2,
  * review 2026-09-29: catches NEXT also requesting a code or a mode change);
  * a held key does not queue again; absorbed (not typed). Mirrors
@@ -1137,6 +1152,9 @@ static void test_sec_confirm_from_local(void)
     TEST_ASSERT(!sec_confirm_from_local(13, 7, 14), "right col 13");
     TEST_ASSERT(sec_confirm_from_local(12, 13, 13), "non-split board: every column");
     TEST_ASSERT(sec_confirm_from_local(13, 13, 13), "non-split: a column at/after local_cols is still local");
+    /* the dongle (F13): every column came over the radio */
+    TEST_ASSERT(!sec_confirm_from_local(0, 0, 14), "dongle: left col 0 is not local");
+    TEST_ASSERT(!sec_confirm_from_local(6, 0, 14), "dongle: left col 6 is not local");
 }
 
 /* ══════════════════════════════════════════════════════════════════════ */
@@ -1482,6 +1500,7 @@ void test_keycode_report(void)
     TEST_RUN(test_kp_sec_confirm_records_the_instance);
     TEST_RUN(test_kp_sec_confirm_ignored_from_the_right_half);
     TEST_RUN(test_kp_chest_next_requests_a_mode_change_once);
+    TEST_RUN(test_kp_chest_next_ignores_a_remote_column);
     TEST_RUN(test_kp_oath_next_requests_nav_once);
     TEST_RUN(test_kp_oath_prev_requests_nav_once);
     TEST_RUN(test_kp_oath_code_requests_once);
