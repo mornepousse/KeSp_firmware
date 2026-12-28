@@ -337,6 +337,20 @@ static void kbd_relay_refresh_body(void)
              * half key would stay frozen in the local fusion until the next USB return. */
             remote_relacher();
             ESP_LOGW(TAG, "fusion: back to PTX emission toward the dongle");
+#if CONFIG_KASE_DONGLE_FUSION
+            /* Tell the dongle the TRUTH at once, even empty: its view of this
+             * half dates from before the USB session (reliability review
+             * 2026-12-28). The stored state was kept true meanwhile
+             * (kbd_relay_note_matrix), so a key released over USB is not
+             * reaffirmed now. */
+            {
+                uint8_t bm[RF_HALF_BITMAP_BYTES];
+                taskENTER_CRITICAL(&s_left_mux);
+                memcpy(bm, s_last_left_bm, RF_HALF_BITMAP_BYTES);
+                taskEXIT_CRITICAL(&s_left_mux);
+                kbd_relay_send_matrix(RF_HALF_LEFT, bm);
+            }
+#endif
         }
     }
 #endif
@@ -721,6 +735,24 @@ static bool send_matrix_frame(uint8_t half, const uint8_t *bitmap, radio_valide_
         ESP_LOGW(TAG, "MATRIX refused bm=%02X%02X%02X%02X — repeated by the bounded re-emission",
                  bitmap[0], bitmap[1], bitmap[2], bitmap[3]);
     return partie;
+}
+
+void kbd_relay_note_matrix(const uint8_t *bitmap)
+{
+    taskENTER_CRITICAL(&s_left_mux);
+    if (memcmp(s_last_left_bm, bitmap, RF_HALF_BITMAP_BYTES) != 0) {
+        memcpy(s_last_left_bm, bitmap, RF_HALF_BITMAP_BYTES);
+        s_last_left_gen++;   /* any pending repeat of the old state goes stale */
+    }
+    taskEXIT_CRITICAL(&s_left_mux);
+}
+
+bool kbd_relay_left_holding(void)
+{
+    taskENTER_CRITICAL(&s_left_mux);
+    bool tenu = (s_last_left_bm[0] | s_last_left_bm[1] | s_last_left_bm[2] | s_last_left_bm[3]) != 0;
+    taskEXIT_CRITICAL(&s_left_mux);
+    return tenu;
 }
 
 void kbd_relay_send_matrix(uint8_t half, const uint8_t *bitmap)

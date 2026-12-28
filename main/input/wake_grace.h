@@ -29,3 +29,15 @@ static inline uint32_t wake_grace_ms(uint32_t debounce_ticks, uint32_t interval_
     if (ms > 50u) ms = 50u;
     return ms;
 }
+
+/* Does the wake capture publish its state to the radio? Yes when it found a
+ * key, and ALSO when it found nothing while a press is still stored from
+ * before the sleep (pressed during the sleep entry, released before the
+ * capture): otherwise the stored press is reaffirmed every 100 ms forever.
+ * A phantom wake with nothing stored stays silent (battery). Pure, tested on
+ * host (test/test_wake_grace.c). */
+#include <stdbool.h>
+static inline bool wake_must_publish(bool captured_any, bool stored_any)
+{
+    return captured_any || stored_any;
+}

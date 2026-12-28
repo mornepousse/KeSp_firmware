@@ -143,6 +143,10 @@ in the PR/release.
       from the next keypress on, the dongle falls silent; unplug → back to
       raw (binaries coming from `build_niphar_left` / `build_niphar_right` /
       `build_kase_dongle` — not a `_fusion` folder)
+      — and the switch carries no stale key (2026-12-28): hold a left key on
+      battery, plug USB, release, unplug → nothing repeats at the host;
+      release a left key on battery, plug USB, press a right-half key →
+      only that key types
 - [ ] Fusion — Config divergence reported: dongle keymap ≠ left's → dongle
       console logs "config DIVERGENCE" and
       KS_CMD_CONFIG_COHERENCE returns match=0; identical keymaps → match=1.

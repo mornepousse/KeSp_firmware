@@ -209,10 +209,11 @@ static void keyboard_btn_cb(keyboard_btn_handle_t kbd_handle, keyboard_btn_repor
          * locally — feeding the dongle too would type twice. At rest/on
          * battery (route != USB), we emit, the dongle fuses and types. */
         bool usb = (kbd_active_route() == KBD_OUT_USB);
-        if (change && fusion_left_emits_raw(usb)) {
+        if (change) {
             uint8_t bm[RF_HALF_BITMAP_BYTES];
             rf_matrix_to_bitmap(&new_state[0][0], MATRIX_ROWS, MATRIX_COLS, bm);
-            kbd_relay_send_matrix(RF_HALF_LEFT, bm);
+            if (fusion_left_emits_raw(usb)) kbd_relay_send_matrix(RF_HALF_LEFT, bm);
+            else kbd_relay_note_matrix(bm);   /* USB: keep the stored state true */
         }
         /* Outside USB, the LOCAL engine is useless: it's the dongle that
          * types. Running it anyway (report, tap-hold, combos, muted HID)
@@ -222,6 +223,26 @@ static void keyboard_btn_cb(keyboard_btn_handle_t kbd_handle, keyboard_btn_repor
          * the local keymap with USB", 2026-09-16 — it's the execution we're
          * gating, the code stays here). Matrix test mode keeps control. */
         if (!fusion_left_types_local(usb) && !matrix_test_mode) {
+            /* Keep the LOCAL slots true even though the engine is idle: on a
+             * switch to USB the first remote change rebuilds the report from
+             * them (matrix_apply_remote), and a key released here on
+             * wireless stayed in slot 0 — typed with the next right-half key
+             * (reliability review 2026-12-28). */
+            uint8_t n = 0;
+            for (int i = 0; i < MAX_REPORT_KEYS; i++) {
+                current_press_row[i] = INVALID_KEY_POS;
+                current_press_col[i] = INVALID_KEY_POS;
+                current_press_stat[i] = 0;
+            }
+            for (int r = 0; r < MATRIX_ROWS; r++)
+                for (int c = 0; c < MATRIX_COLS && n < MAX_REPORT_KEYS; c++)
+                    if (new_state[r][c]) {
+                        current_press_row[n] = (uint8_t)r;
+                        current_press_col[n] = (uint8_t)c;
+                        current_press_stat[n] = 1;
+                        n++;
+                    }
+            s_filled_local = n;
             memcpy(prev_matrix_state, new_state, sizeof(prev_matrix_state));
             last_activity_time_ms = esp_timer_get_time() / 1000;
             return;
@@ -598,6 +619,12 @@ void matrix_wake_capture(void)
     memcpy(MATRIX_STATE, st, sizeof(MATRIX_STATE));
     memcpy(s_wake_state, st, sizeof(s_wake_state));   /* for matrix_setup */
     s_wake_had_keys = (filled != 0);
+#if CONFIG_KASE_VEILLE
+    /* The key veto follows the capture: one posted by a press during the
+     * sleep entry, whose release was never scanned, would keep the half
+     * awake until the next key (reliability review 2026-12-28). */
+    veille_veto(VEILLE_VETO_TOUCHE, filled != 0);
+#endif
     memcpy(prev_matrix_state, st, sizeof(prev_matrix_state));
 #if CONFIG_KASE_DONGLE_FUSION && CONFIG_KASE_KBD_WIRELESS
     s_filled_local = filled;
@@ -606,7 +633,10 @@ void matrix_wake_capture(void)
 #if CONFIG_KASE_HALF_LINK_TX
     /* The right half has no keyboard task: it's the callback that emits.
      * So here we emit what it would have emitted. */
-    if (filled) {   /* phantom wake (nothing pressed): mute, nothing to report */
+    /* Phantom wake (nothing pressed, nothing stored): mute. But a press
+     * stored from the sleep entry and released before this capture must be
+     * published as released, or it is reaffirmed forever (wake_must_publish). */
+    if (wake_must_publish(filled != 0, half_link_tx_holding())) {
         uint8_t bm[RF_HALF_BITMAP_BYTES];
         rf_matrix_to_bitmap(&st[0][0], MATRIX_ROWS, MATRIX_COLS, bm);
         half_link_tx_update(bm, true);
@@ -622,10 +652,13 @@ void matrix_wake_capture(void)
      * 2026-09-18), compiled out here). So we emit the captured press right
      * away, outside USB (rule 3), with the same emitter as the callback —
      * the 100 ms reaffirmation then takes over as long as the key is held. */
-    if (filled && fusion_left_emits_raw(kbd_active_route() == KBD_OUT_USB)) {
+    {
         uint8_t bm[RF_HALF_BITMAP_BYTES];
         rf_matrix_to_bitmap(&st[0][0], MATRIX_ROWS, MATRIX_COLS, bm);
-        kbd_relay_send_matrix(RF_HALF_LEFT, bm);
+        if (!fusion_left_emits_raw(kbd_active_route() == KBD_OUT_USB))
+            kbd_relay_note_matrix(bm);   /* USB: keep the stored state true */
+        else if (wake_must_publish(filled != 0, kbd_relay_left_holding()))
+            kbd_relay_send_matrix(RF_HALF_LEFT, bm);   /* a stale stored press is released too */
     }
 #endif
     if (filled) {

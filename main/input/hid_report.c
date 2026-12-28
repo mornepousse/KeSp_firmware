@@ -6,6 +6,7 @@
 #include "key_definitions.h"
 #include "key_processor.h"   /* key_processor_report_mods() — mods carried outside keycodes[] (M7) */
 #include "hid_dedup.h"       /* commit-only-on-success (audit F1) */
+#include "hid_tx_retry.h"    /* a refused report is retried, never dropped */
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -63,52 +64,71 @@ static void hid_sender_task(void *pvParameters)
 {
     (void)pvParameters;
     hid_msg_t msg;
+    /* A report the transport refused stays pending and is retried until it
+     * is accepted or a newer one supersedes it (hid_tx_retry.h). */
+    hid_tx_retry_t retry = {0};
+    uint8_t p_kb[6] = {0}, p_mod = 0, p_buttons = 0;
+    int8_t p_x = 0, p_y = 0, p_wheel = 0;
     for (;;) {
-        if (xQueueReceive(hid_queue, &msg, portMAX_DELAY) != pdTRUE) continue;
-        if (xSemaphoreTake(hid_report_mutex, pdMS_TO_TICKS(100)) != pdTRUE) continue;
+        uint32_t wait_ms = hid_tx_retry_wait_ms(&retry);
+        TickType_t wait = (wait_ms == HID_TX_RETRY_IDLE) ? portMAX_DELAY
+                                                         : pdMS_TO_TICKS(wait_ms);
+        if (wait == 0) wait = 1;
+        bool got = (xQueueReceive(hid_queue, &msg, wait) == pdTRUE);
+        if (!got && !retry.pending) continue;
+        if (xSemaphoreTake(hid_report_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+            if (got) xQueueSendToFront(hid_queue, &msg, 0);   /* not lost: next round */
+            continue;
+        }
 
         uint8_t kb_buf[6] = {0};
         uint8_t kb_mod = 0;
         uint8_t m_buttons = 0;
         int8_t m_x = 0, m_y = 0, m_wheel = 0;
 
-        switch (msg.type) {
-        case HID_MSG_KEYBOARD:
-            memcpy(kb_buf, msg.payload.keyboard.keycodes, sizeof(kb_buf));
-            kb_mod = msg.payload.keyboard.modifier;
-            /* Try to combine with a pending mouse msg */
-            {
-                hid_msg_t next;
-                if (xQueueReceive(hid_queue, &next, 0) == pdTRUE) {
-                    if (next.type == HID_MSG_MOUSE) {
-                        m_buttons = next.payload.mouse.buttons;
-                        m_x = next.payload.mouse.x;
-                        m_y = next.payload.mouse.y;
-                        m_wheel = next.payload.mouse.wheel;
-                    } else {
-                        xQueueSendToFront(hid_queue, &next, 0);
+        if (!got) {   /* retry the pending report as it was built */
+            memcpy(kb_buf, p_kb, sizeof(kb_buf));
+            kb_mod = p_mod; m_buttons = p_buttons; m_x = p_x; m_y = p_y; m_wheel = p_wheel;
+        } else {
+            hid_tx_retry_superseded(&retry);   /* a newer report: absolute state */
+            switch (msg.type) {
+            case HID_MSG_KEYBOARD:
+                memcpy(kb_buf, msg.payload.keyboard.keycodes, sizeof(kb_buf));
+                kb_mod = msg.payload.keyboard.modifier;
+                /* Try to combine with a pending mouse msg */
+                {
+                    hid_msg_t next;
+                    if (xQueueReceive(hid_queue, &next, 0) == pdTRUE) {
+                        if (next.type == HID_MSG_MOUSE) {
+                            m_buttons = next.payload.mouse.buttons;
+                            m_x = next.payload.mouse.x;
+                            m_y = next.payload.mouse.y;
+                            m_wheel = next.payload.mouse.wheel;
+                        } else {
+                            xQueueSendToFront(hid_queue, &next, 0);
+                        }
                     }
                 }
+                break;
+            case HID_MSG_MOUSE:
+                memcpy(kb_buf, keycodes, sizeof(kb_buf));
+                kb_mod = current_modifiers;
+                m_buttons = msg.payload.mouse.buttons;
+                m_x = msg.payload.mouse.x;
+                m_y = msg.payload.mouse.y;
+                m_wheel = msg.payload.mouse.wheel;
+                break;
+            case HID_MSG_KB_MOUSE:
+                memcpy(kb_buf, msg.payload.kb_mouse.keycodes, sizeof(kb_buf));
+                kb_mod = msg.payload.kb_mouse.modifier;
+                m_buttons = msg.payload.kb_mouse.buttons;
+                m_x = msg.payload.kb_mouse.x;
+                m_y = msg.payload.kb_mouse.y;
+                m_wheel = msg.payload.kb_mouse.wheel;
+                break;
+            default:
+                break;
             }
-            break;
-        case HID_MSG_MOUSE:
-            memcpy(kb_buf, keycodes, sizeof(kb_buf));
-            kb_mod = current_modifiers;
-            m_buttons = msg.payload.mouse.buttons;
-            m_x = msg.payload.mouse.x;
-            m_y = msg.payload.mouse.y;
-            m_wheel = msg.payload.mouse.wheel;
-            break;
-        case HID_MSG_KB_MOUSE:
-            memcpy(kb_buf, msg.payload.kb_mouse.keycodes, sizeof(kb_buf));
-            kb_mod = msg.payload.kb_mouse.modifier;
-            m_buttons = msg.payload.kb_mouse.buttons;
-            m_x = msg.payload.kb_mouse.x;
-            m_y = msg.payload.kb_mouse.y;
-            m_wheel = msg.payload.kb_mouse.wheel;
-            break;
-        default:
-            break;
         }
 
 #if CONFIG_KASE_KBD_WIRELESS && !CONFIG_KASE_DONGLE_FUSION
@@ -118,7 +138,14 @@ static void hid_sender_task(void *pvParameters)
                 kbd_relay_send_mouse(m_buttons, m_x, m_y, m_wheel);
         } else  /* KBD_OUT_USB (USB-first) / KBD_OUT_NONE → USB path (no-ops if down) */
 #endif
-        hid_send_kb_mouse(kb_mod, kb_buf, m_buttons, m_x, m_y, m_wheel);
+        {
+            bool ok = hid_send_kb_mouse(kb_mod, kb_buf, m_buttons, m_x, m_y, m_wheel);
+            hid_tx_retry_result(&retry, ok);
+            if (!ok) {
+                memcpy(p_kb, kb_buf, sizeof(p_kb));
+                p_mod = kb_mod; p_buttons = m_buttons; p_x = m_x; p_y = m_y; p_wheel = m_wheel;
+            }
+        }
         xSemaphoreGive(hid_report_mutex);
     }
 }

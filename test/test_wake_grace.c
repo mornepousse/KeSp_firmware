@@ -39,10 +39,24 @@ static void test_plafond_50_ms(void)
     TEST_ASSERT_EQ(wake_grace_ms(3, 100000), 50, "ceiling even with a huge interval");
 }
 
+/* Reliability review 2026-12-28: a key pressed while the half was going to
+ * sleep is stored as "pressed" (and sent, or refused by the radio already
+ * off). If it is released before the wake capture, the capture is empty and
+ * used to publish nothing: the stored press was then reaffirmed every 100 ms,
+ * forever — a stuck key, and a half that never slept again. */
+static void test_capture_vide_republie_un_appui_memorise(void)
+{
+    TEST_ASSERT(wake_must_publish(true, false), "a key captured: published");
+    TEST_ASSERT(wake_must_publish(true, true), "a key captured over a stored one: published");
+    TEST_ASSERT(wake_must_publish(false, true), "nothing captured, a press stored: the release is published");
+    TEST_ASSERT(!wake_must_publish(false, false), "phantom wake, nothing stored: silent (battery)");
+}
+
 void test_wake_grace(void)
 {
     TEST_SUITE("Driver grace on wake");
     test_couvre_l_anti_rebond();
     test_plancher_10_ms();
     test_plafond_50_ms();
+    test_capture_vide_republie_un_appui_memorise();
 }

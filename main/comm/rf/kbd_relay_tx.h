@@ -86,6 +86,14 @@ void kbd_relay_send_mouse(uint8_t buttons, int8_t x, int8_t y, int8_t wheel);
  * as kbd_relay_send_kbd (excursion if the radio is listening, direct otherwise). */
 void kbd_relay_send_matrix(uint8_t half, const uint8_t *bitmap);
 
+/* Record the left's physical half-matrix WITHOUT sending it (USB route: the
+ * left types itself). Keeps the stored state true across a USB session, so
+ * going back to wireless never reaffirms a key released meanwhile. */
+void kbd_relay_note_matrix(const uint8_t *bitmap);
+
+/* Is a press stored in the left's last state (sent or noted)? */
+bool kbd_relay_left_holding(void);
+
 /* Fusion phase 2 (4b): state of the REMOTE (right) half-matrix re-sent by the
  * dongle and received while listening over USB. The left's engine reads it to
  * merge the right into the high columns (matrix_apply_remote). Mirrors

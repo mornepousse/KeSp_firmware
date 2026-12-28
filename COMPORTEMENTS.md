@@ -646,6 +646,41 @@ means a test, or a line.
   LT (layer-tap) cannot win the layer recompute: only a valid release
   participates in it.
 
+## Reliability — stuck and doubled keys (review 2026-12-28)
+
+- [test:test_hid_tx_retry] A HID report the transport refuses (endpoint
+  busy, tx lock, host suspended) stays pending in the sender and is retried
+  (10 ms, then every 100 ms) until accepted or superseded by a newer report;
+  never dropped — a dropped "all released" report left the key down on the
+  host, autorepeating.
+- [test:test_wake_grace] The wake capture publishes its state when it found
+  a key AND when it found nothing while a press is still stored from the
+  sleep entry (`wake_must_publish`); the key veto follows the capture. A
+  press stored before the sleep and released before the capture is no
+  longer reaffirmed forever.
+- [smoke:Fusion — local engine dormant] The left keeps its stored half-matrix
+  true over a USB session (`kbd_relay_note_matrix`) and its local slots true
+  on wireless; back to wireless it sends the dongle its current state at
+  once, even empty. A key released over USB is not reaffirmed afterwards,
+  and no released left key rides along with the next right-half key on USB.
+- [test:test_kbd_debounce] Eager debounce: a reported release ignores the
+  key's contacts for `KBD_DB_RELEASE_LOCK_SCANS` (3 scans, 15 ms), and the
+  driver keeps its timed scan (no power save) until that lockout is over —
+  a late release bounce no longer types the key twice.
+- [smoke:Idle wake] The driver's first scan after creation lets the rows
+  discharge (`cols_held`), like the exit from power save: no phantom key at
+  (row, col 0) after a wake with a key held.
+- [test:test_half_tx_repeat] Right half: a repeat waits
+  `HALF_TX_REPEAT_GAP_MS` after the last send (the change's notification
+  used to spend repeat #1 ~1 ms after it), and a send that is not
+  acknowledged gives its timestamp back, so a refused reaffirmation is
+  retried at the next 20 ms tick instead of 100 ms later.
+- [test:test_half_tx_target] Right half: leaving the dongle for the left
+  also takes `HALF_TX_SWITCH_MIN_MS` (2 s) without a single ACK — a WiFi
+  burst no longer sends the right to a left that is not listening (release
+  then re-press at the dongle). Coming back to the dongle stays immediate,
+  and a switch the radio refused is not recorded.
+
 ## Security — card session, BLE, radio reports
 
 - [test:test_verify_commits_the_counter_before_comparing] OpenPGP VERIFY and

@@ -357,7 +357,8 @@ static bool half_link_tx_frame_si(const uint8_t *buf, uint8_t n, radio_valide_cb
     bool bascule; half_tx_target_t avant, apres;
     taskENTER_CRITICAL(&s_etat_mux);
     avant   = s_tx_fsm.cible;
-    bascule = half_tx_target_step(&s_tx_fsm, ack, HALF_TX_SWITCH_FAILS);
+    bascule = half_tx_target_step(&s_tx_fsm, ack, HALF_TX_SWITCH_FAILS,
+                                  (uint32_t)(esp_timer_get_time() / 1000));
     apres   = s_tx_fsm.cible;
     taskEXIT_CRITICAL(&s_etat_mux);
     if (bascule) {
@@ -365,7 +366,14 @@ static bool half_link_tx_frame_si(const uint8_t *buf, uint8_t n, radio_valide_cb
          * radio_rearmer rewrites anyway. The decision is made on the snapshot
          * taken under s_etat_mux — not by re-reading the owner's live state. */
         if (apres == avant) radio_rearmer();
-        else                radio_mode_set(RADIO_PTX, apres == HALF_TX_TO_LEFT ? &s_cfg_left : &s_cfg_dongle);
+        else if (!radio_mode_set(RADIO_PTX, apres == HALF_TX_TO_LEFT ? &s_cfg_left : &s_cfg_dongle)) {
+            /* The chip still targets `avant` (lock busy, radio asleep): the
+             * FSM must say so, or it sends the wrong format to the right
+             * listener — acknowledged and ignored (reliability review 2026-12-28). */
+            taskENTER_CRITICAL(&s_etat_mux);
+            if (s_tx_fsm.cible == apres) s_tx_fsm.cible = avant;
+            taskEXIT_CRITICAL(&s_etat_mux);
+        }
         ESP_LOGW(TAG, "fallback: switch TX -> %s (rearmed, %u without ACK)",
                  apres == HALF_TX_TO_LEFT ? "LEFT KaSe.03 (heartbeat)" : "DONGLE KaSe.01 (matrix)",
                  (unsigned)HALF_TX_SWITCH_FAILS);
@@ -403,6 +411,15 @@ static bool half_link_tx_frame_si(const uint8_t *buf, uint8_t n, radio_valide_cb
  * nothing and lets the rule decide. The rule itself is pure and tested host-side
  * (half_tx_doit_emettre, test/test_half_tx_cadence.c): silent at rest,
  * refreshed as long as a key is held. */
+bool half_link_tx_holding(void)
+{
+    bool tenu = false;
+    taskENTER_CRITICAL(&s_etat_mux);
+    for (int i = 0; i < RF_HALF_BITMAP_BYTES; i++) if (s_etat_local[i]) { tenu = true; break; }
+    taskEXIT_CRITICAL(&s_etat_mux);
+    return tenu;
+}
+
 void half_link_tx_update(const uint8_t *bitmap, bool change)
 {
     uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
@@ -436,7 +453,12 @@ void half_link_tx_update(const uint8_t *bitmap, bool change)
 
     if (change && s_refresh_task) xTaskNotifyGive(s_refresh_task);   /* wake the fast cadence */
     if (!emettre) return;
-    half_link_tx_matrix_si(etat, etat_valide, &gen);   /* stale if a change slips in before the lock */
+    bool ack = half_link_tx_matrix_si(etat, etat_valide, &gen);   /* stale if a change slips in before the lock */
+    /* Not acknowledged: give the stamp back, the next tick retries
+     * (half_tx_dernier_apres_envoi, tested). */
+    taskENTER_CRITICAL(&s_etat_mux);
+    s_dernier_tx_ms = half_tx_dernier_apres_envoi(dernier, now, s_dernier_tx_ms, ack);
+    taskEXIT_CRITICAL(&s_etat_mux);
 }
 
 /* Refresh of holds.

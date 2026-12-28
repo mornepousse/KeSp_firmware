@@ -24,10 +24,13 @@
  * reported — a phantom tap held 2*ticks-1 scans. QMK accepts the same
  * trade-off; the symmetric mode filters it. The sleep wake capture keeps its
  * own two-pass AND, so a phantom WAKE still types nothing. A release bounce
- * longer than the release window (ticks up scans, 10 ms) would read as a
- * re-press: there is no lockout after a release (that is what keeps a fast
- * real re-press immediate); the dongle counts re-presses < 30 ms
- * (RF_STATUS[43..46]) to see it on the bench.
+ * longer than the release window (ticks up scans, 10 ms) used to read as a
+ * re-press: there was no lockout after a release. Since 2026-12-28 a
+ * reported release ignores the key's contacts for KBD_DB_RELEASE_LOCK_SCANS
+ * scans (15 ms): a late release bounce typed keys twice, worse in power save
+ * where the interrupt scans at once on any contact. A human double letter
+ * leaves far more than that between release and re-press. The dongle counts
+ * re-presses < 30 ms (RF_STATUS[43..46]) to see what is left.
  *
  * No absolute scan counter: `cnt` only runs inside a window, a key held for
  * hours never wraps anything. */
@@ -38,7 +41,12 @@ typedef struct {
     uint8_t level;   /* reported level: 1 = pressed */
     uint8_t cnt;     /* scans counted in the current window */
     uint8_t lock;    /* eager: lockout running after a reported press */
+    uint8_t rlock;   /* eager: scans still ignored after a reported release */
 } kbd_db_key_t;
+
+/* Scans a key ignores after its release is reported (eager mode only). The
+ * driver also keeps scanning (no power save) until they have run out. */
+#define KBD_DB_RELEASE_LOCK_SCANS 3
 
 typedef enum { KBD_DB_NONE = 0, KBD_DB_PRESS, KBD_DB_RELEASE } kbd_db_event_t;
 
@@ -57,6 +65,10 @@ static inline kbd_db_event_t kbd_db_step(kbd_db_key_t *k, bool raw_down, uint32_
         return KBD_DB_NONE;
     }
 
+    if (k->rlock) {                      /* lockout after a release: chatter */
+        k->rlock--;
+        return KBD_DB_NONE;
+    }
     if (k->lock) {                       /* lockout after an eager press */
         if (++k->cnt < ticks) return KBD_DB_NONE;
         k->lock = 0;                     /* over: this scan is evaluated */
@@ -75,6 +87,7 @@ static inline kbd_db_event_t kbd_db_step(kbd_db_key_t *k, bool raw_down, uint32_
     if (++k->cnt >= ticks) {             /* release: after `ticks` up scans */
         k->level = 0;
         k->cnt = 0;
+        k->rlock = KBD_DB_RELEASE_LOCK_SCANS;
         return KBD_DB_RELEASE;
     }
     return KBD_DB_NONE;

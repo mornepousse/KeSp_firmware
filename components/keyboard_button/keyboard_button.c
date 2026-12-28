@@ -133,6 +133,12 @@ static inline void kbd_handler(keyboard_btn_t *kbd)
                 kbd->can_enter_power_save = false;
             }
             kbd_db_event_t db_ev = kbd_db_step(db, raw_down, kbd->debounce_ticks, kbd->debounce_eager_press);
+            /* KaSe: a release lockout still running keeps the timed scan:
+             * in power save the interrupt would scan at once on the
+             * chatter the lockout is there to ignore (2026-12-28). */
+            if (db->rlock) {
+                kbd->can_enter_power_save = false;
+            }
             if (db_ev != KBD_DB_NONE) {
                 {
                     // Make a report
@@ -321,6 +327,12 @@ esp_err_t keyboard_button_create(keyboard_btn_config_t *kbd_cfg, keyboard_btn_ha
     kbd->ticks_interval = kbd_cfg->ticks_interval;
     kbd->enable_power_save = kbd_cfg->enable_power_save;
     kbd->debounce_eager_press = kbd_cfg->debounce_eager_press;
+    /* KaSe: the columns may come up driven high (the wake capture ends that
+     * way, gpio_reset_pin keeps the output bit), so a held key's row is
+     * still charged at the first scan: same phantom at (row, col 0) as on
+     * leaving power save. Settle before that first scan too (reliability
+     * review 2026-12-28). */
+    kbd->cols_held = true;
     kbd->db = calloc(kbd->output_gpio_num * kbd->input_gpio_num, sizeof(kbd_db_key_t));
     ESP_GOTO_ON_FALSE(kbd->db, ESP_ERR_NO_MEM, exit, TAG, "Failed to allocate memory for debounce state");
 

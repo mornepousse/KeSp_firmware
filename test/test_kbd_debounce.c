@@ -77,12 +77,16 @@ static void test_kbd_debounce_eager_short_tap(void)
 
 static void test_kbd_debounce_eager_release_then_repress(void)
 {
-    /* No lockout after a release (asym_eager_defer_pk): a real re-press
-     * right after the release is reported at once. A release bounce LONGER
-     * than the release window (2 up scans = 10 ms) would therefore be a
-     * double press — the switch's bounce is ~1-5 ms, and the dongle counts
-     * re-presses < 30 ms (RF_STATUS[43..46]) to catch it on the bench. */
-    EXPECT("111110010000", T, true, "P.....RP..R.", "eager: re-press after a reported release = a new press");
+    /* A release lockout of KBD_DB_RELEASE_LOCK_SCANS (3 scans, 15 ms): a
+     * contact right after the reported release is chatter, not a press.
+     * Before 2026-12-28 there was none, and a late release bounce (worn
+     * contact, stem bouncing back) typed the key twice — worse once the
+     * driver entered power save, whose interrupt scans at once on any
+     * contact. A real re-press after the lockout is reported at once: a
+     * human double letter leaves far more than 15 ms between them. */
+    EXPECT("111110010000", T, true, "P.....R.....", "eager: a contact 1 scan after the release is ignored");
+    EXPECT("1111100110000", T, true, "P.....R......", "eager: chatter inside the lockout is ignored");
+    EXPECT("11111000011100000", T, true, "P.....R...P..R...", "eager: a re-press after the lockout is a new press, at once");
 }
 
 static void test_kbd_debounce_held_keys_never_wrap(void)

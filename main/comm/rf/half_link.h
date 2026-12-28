@@ -240,6 +240,7 @@ static inline bool half_tx_doit_emettre(bool change, bool tenu,
  * never armed, stays silent — the §2.3 (R1) premise holds. The dongle
  * deduplicates by content: the repeats cost it nothing. */
 #define HALF_TX_REPEATS 3u   /* 3 × 20 ms ≈ the left's 5 × 10 ms window */
+#define HALF_TX_REPEAT_GAP_MS 20u   /* minimum gap between a send and a repeat */
 
 typedef struct { uint8_t restantes; } half_tx_repeat_t;
 
@@ -248,8 +249,27 @@ static inline bool half_tx_doit_emettre_repare(half_tx_repeat_t *rep, bool chang
                                                uint32_t dernier_ms, uint32_t periode_ms)
 {
     if (change) { rep->restantes = HALF_TX_REPEATS; return true; }
-    if (rep->restantes) { rep->restantes--; return true; }
+    if (rep->restantes) {
+        /* Spaced from the last send: the change notifies the refresh task,
+         * which used to spend repeat #1 about 1 ms after the change frame
+         * (one burst then killed both — reliability review 2026-12-28). */
+        if ((uint32_t)(now_ms - dernier_ms) < HALF_TX_REPEAT_GAP_MS) return false;
+        rep->restantes--;
+        return true;
+    }
     return half_tx_doit_emettre(false, tenu, now_ms, dernier_ms, periode_ms);
+}
+
+/* The send time is stamped BEFORE the send (two tasks send, the stamp is the
+ * claim). A send that was not acknowledged gives it back, unless another send
+ * stamped meanwhile, so the next tick (20 ms) retries instead of waiting a
+ * full period: three refused reaffirmations used to let the dongle release a
+ * held key, then press it again (reliability review 2026-12-28). */
+static inline uint32_t half_tx_dernier_apres_envoi(uint32_t avant_ms, uint32_t pose_ms,
+                                                   uint32_t courant_ms, bool ack)
+{
+    if (ack || courant_ms != pose_ms) return courant_ms;
+    return avant_ms;
 }
 
 /* ── Right half's transmission target: dongle ↔ direct left (fusion) ────────
@@ -281,7 +301,15 @@ typedef enum {
 typedef struct {
     half_tx_target_t cible;    /* current listener */
     uint16_t         sans_ack; /* consecutive unacknowledged sends */
+    uint32_t         depuis_ms;/* time of the first of them */
 } half_tx_fsm_t;
+
+/* Leaving the DONGLE also takes this long without a single ACK: 8 failures
+ * are under a second of a held key in a WiFi burst, and the left does not
+ * listen on battery — the dongle released the key, then pressed it again
+ * when the right came back (reliability review 2026-12-28). Coming back to
+ * the dongle stays immediate. */
+#define HALF_TX_SWITCH_MIN_MS 2000u
 
 /* 8 sends: each retransmitted up to 15 times in hardware (ESB), so ~120
  * lost HW attempts before concluding "this listener is gone" — confident
@@ -291,10 +319,15 @@ typedef struct {
 
 /* A send just happened (ack = acknowledged). Updates the state and returns
  * true if the PTX chip must be RE-ARMED on the (new) target `s->cible`. */
-static inline bool half_tx_target_step(half_tx_fsm_t *s, bool ack, uint16_t seuil)
+static inline bool half_tx_target_step(half_tx_fsm_t *s, bool ack, uint16_t seuil, uint32_t now_ms)
 {
     if (ack) { s->sans_ack = 0; return false; }
-    if (++s->sans_ack >= seuil) {
+    if (s->sans_ack == 0) s->depuis_ms = now_ms;
+    if (s->sans_ack < UINT16_MAX) s->sans_ack++;
+    if (s->sans_ack >= seuil) {
+        if (s->cible == HALF_TX_TO_DONGLE &&
+            (uint32_t)(now_ms - s->depuis_ms) < HALF_TX_SWITCH_MIN_MS)
+            return false;   /* a burst, not a missing dongle: keep counting */
         s->sans_ack = 0;
         s->cible = (s->cible == HALF_TX_TO_DONGLE) ? HALF_TX_TO_LEFT
                                                    : HALF_TX_TO_DONGLE;
@@ -333,6 +366,10 @@ bool half_link_tx_dongle_vu(void);
  * a single writer — otherwise it would rewrite a state read on the previous
  * round and resurrect a release published in the meantime. */
 void half_link_tx_update(const uint8_t *bitmap, bool change);
+
+/* Is a press stored in the published local state? The wake capture uses it
+ * to publish a release that happened during the sleep (wake_must_publish). */
+bool half_link_tx_holding(void);
 
 /* Starts the task that reaffirms holds. Without it, a key held
  * longer than HALF_LINK_TIMEOUT_MS is wrongly released by the left: the
