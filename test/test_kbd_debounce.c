@@ -77,7 +77,7 @@ static void test_kbd_debounce_eager_short_tap(void)
 
 static void test_kbd_debounce_eager_release_then_repress(void)
 {
-    /* A release lockout of KBD_DB_RELEASE_LOCK_SCANS (3 scans, 15 ms): a
+    /* A release lockout of KBD_DB_RELEASE_LOCK_SCANS (6 scans, 30 ms): a
      * contact right after the reported release is chatter, not a press.
      * Before 2026-12-28 there was none, and a late release bounce (worn
      * contact, stem bouncing back) typed the key twice — worse once the
@@ -86,7 +86,12 @@ static void test_kbd_debounce_eager_release_then_repress(void)
      * human double letter leaves far more than 15 ms between them. */
     EXPECT("111110010000", T, true, "P.....R.....", "eager: a contact 1 scan after the release is ignored");
     EXPECT("1111100110000", T, true, "P.....R......", "eager: chatter inside the lockout is ignored");
-    EXPECT("11111000011100000", T, true, "P.....R...P..R...", "eager: a re-press after the lockout is a new press, at once");
+    /* Bench 2026-12-28, left (0,2) — "1" on the layer held from the right:
+     * the dongle saw it released then pressed again 20 ms later, exactly
+     * the end of the first 3-scan lockout. A contact back 4 scans after the
+     * release is chatter too. */
+    EXPECT("1111100000111000000", T, true, "P.....R............", "eager: a contact 4 scans (20 ms) after the release is ignored");
+    EXPECT("111110000000111000000", T, true, "P.....R......P..R....", "eager: a re-press after the lockout is a new press, at once");
 }
 
 static void test_kbd_debounce_held_keys_never_wrap(void)

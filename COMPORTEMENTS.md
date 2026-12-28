@@ -664,9 +664,11 @@ means a test, or a line.
   once, even empty. A key released over USB is not reaffirmed afterwards,
   and no released left key rides along with the next right-half key on USB.
 - [test:test_kbd_debounce] Eager debounce: a reported release ignores the
-  key's contacts for `KBD_DB_RELEASE_LOCK_SCANS` (3 scans, 15 ms), and the
+  key's contacts for `KBD_DB_RELEASE_LOCK_SCANS` (6 scans, 30 ms), and the
   driver keeps its timed scan (no power save) until that lockout is over —
-  a late release bounce no longer types the key twice.
+  a late release bounce no longer types the key twice. 15 ms was not
+  enough: the left (0,2) bounced back 20 ms after its release (dongle
+  `re_presses`, 2026-12-28).
 - [smoke:Idle wake] The driver's first scan after creation lets the rows
   discharge (`cols_held`), like the exit from power save: no phantom key at
   (row, col 0) after a wake with a key held.

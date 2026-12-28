@@ -27,7 +27,8 @@
  * longer than the release window (ticks up scans, 10 ms) used to read as a
  * re-press: there was no lockout after a release. Since 2026-12-28 a
  * reported release ignores the key's contacts for KBD_DB_RELEASE_LOCK_SCANS
- * scans (15 ms): a late release bounce typed keys twice, worse in power save
+ * scans (30 ms; 15 ms at first, not enough for left (0,2) on the bench): a
+ * late release bounce typed keys twice, worse in power save
  * where the interrupt scans at once on any contact. A human double letter
  * leaves far more than that between release and re-press. The dongle counts
  * re-presses < 30 ms (RF_STATUS[43..46]) to see what is left.
@@ -46,7 +47,7 @@ typedef struct {
 
 /* Scans a key ignores after its release is reported (eager mode only). The
  * driver also keeps scanning (no power save) until they have run out. */
-#define KBD_DB_RELEASE_LOCK_SCANS 3
+#define KBD_DB_RELEASE_LOCK_SCANS 6
 
 typedef enum { KBD_DB_NONE = 0, KBD_DB_PRESS, KBD_DB_RELEASE } kbd_db_event_t;
 
